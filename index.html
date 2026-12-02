@@ -1390,9 +1390,13 @@ window.addEventListener('hashchange',()=>{if(LIVE||$('#live'))liveStop(true);if(
  const badge0=$('#demobadge');if(badge0)badge0.hidden=CLOUD;
  if(CLOUD){try{TOKEN=localStorage.getItem(TOKKEY)||''}catch(e){}}
  else{try{const t=localStorage.getItem(KEY);DB=t?JSON.parse(t):null}catch(e){DB=null}if(!DB||!DB.sessions){DB=seed();saveDB()}try{A=JSON.parse(localStorage.getItem(AUTHKEY)||'null')}catch(e){A=null}}
+ /* 先用上次存下的公開資料（場次、公告）立刻顯示畫面，背景再向伺服器拿最新的；只存公開資料，不存任何個資 */
+ const VKEY='ys3-pubview';
+ if(CLOUD&&!TOKEN){try{const v=JSON.parse(localStorage.getItem(VKEY)||'null');if(v&&v.sessions){S={...S,...v,me:null};BOOTED=true}}catch(e){}}
  render();
  const r=await call('boot',{},{bg:true,quiet:true});
  BOOTED=true;if(!r.ok&&r.err)toast(r.err);
+ if(CLOUD&&r.ok){try{localStorage.setItem(VKEY,JSON.stringify({sessions:S.sessions.filter(s=>s.status!=='draft'),news:S.news.filter(n=>n.on),counts:S.counts}))}catch(e){}}
  /* 預設選到有資料的場次 */
  const pick=f=>(S.sessions.filter(s=>s.status!=='draft'&&f(s))[0]||S.sessions[0]||{}).id;
  U.rsid=U.rsid||pick(s=>!s.confirmed&&s.status!=='done');U.isid=U.isid||pick(s=>s.status!=='done');U.csid=U.csid||pick(s=>s.confirmed&&s.status!=='done')||pick(s=>s.confirmed);
