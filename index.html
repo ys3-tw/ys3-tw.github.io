@@ -70,6 +70,8 @@ table{width:100%;border-collapse:collapse;font-size:14px}th{text-align:start;bac
 .qrbox img{width:180px;height:180px;image-rendering:pixelated;background:#fff}
 .ov{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:20}
 .ov .card{max-width:860px;width:100%;max-height:92vh;overflow:auto}
+.tixs{display:flex;flex-wrap:wrap;gap:12px}.tixf{display:flex;flex-direction:column;gap:6px;width:min(100%,220px)}.tiximg{width:100%;height:150px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:8px}.tixpdf{height:150px;display:flex;align-items:center;justify-content:center;background:#FEF2F2;color:#B91C1C;font-weight:800;font-size:28px;border:1px solid var(--line);border-radius:8px}
+.pill{display:inline-flex;align-items:center;gap:4px;background:var(--soft,#F3F4F6);border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:13px;margin:2px}
 canvas.cert{width:100%;height:auto;border:1px solid var(--line);border-radius:8px;background:#fff}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111827;color:#fff;padding:12px 18px;border-radius:10px;font-size:15px;z-index:30;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
 #toast.on{opacity:1}
@@ -236,9 +238,12 @@ function sessOf(DB, id) { for (var i = 0; i < DB.sessions.length; i++) if (DB.se
 function sname(s) { return s ? '援手3.0 ' + s.batch + ' ' + s.date : ''; }
 function nextId(DB, prefix) { DB.seq = (DB.seq || 100) + 1; return prefix + DB.seq; }
 /* 錄取排序：依報名順序，不符或放棄者跳過，正取不足由備取依序遞補 */
+/* 依報名先後排名次。已經寄出錄取通知的人保證保有正取名額（排在最前面），其餘依序遞補。 */
 function place(DB, sid) {
-  var s = sessOf(DB, sid), m = {}, a = 0, w = 0;
-  DB.apps.filter(function (x) { return x.sid === sid; }).forEach(function (x) {
+  var s = sessOf(DB, sid), m = {}, a = 0, w = 0, L = DB.apps.filter(function (x) { return x.sid === sid; });
+  L.forEach(function (x) { if (!x.withdrawn && x.review !== 'fail' && x.notice === '正取') { a++; m[x.id] = { l: '正取', k: 'ok' }; } });
+  L.forEach(function (x) {
+    if (m[x.id]) return;
     if (x.withdrawn) m[x.id] = { l: '已放棄', k: 'mute' };
     else if (x.review === 'fail') m[x.id] = { l: '資格不符', k: 'bad' };
     else if (a < s.quota) { a++; m[x.id] = { l: '正取', k: 'ok' }; }
@@ -252,22 +257,35 @@ function mailIns(DB, iid, kind, subject, sid) {
   var r = find(DB.roster, iid) || {}, acc = DB.accounts.filter(function (x) { return x.iid === iid; })[0] || {};
   DB.outbox.unshift({ id: nextId(DB, 'M'), time: stamp(), to: (r.name || acc.name || '') + ' 教官', toEmail: acc.email || r.email || '', name: r.name || acc.name || '', appId: '', iid: iid, sid: sid || '', kind: kind, subject: subject, sent: '' });
 }
-function confirmSess(DB, sid, silent) {
-  var s = sessOf(DB, sid), m = place(DB, sid), n = 0; s.confirmed = true; if (s.status !== 'done') s.status = 'notified';
-  DB.apps.filter(function (x) { return x.sid === sid; }).forEach(function (x) {
-    x.notice = m[x.id].l; if (silent) return; n++;
-    var k = x.notice === '正取' ? 'admit' : x.notice.indexOf('備取') === 0 ? 'wait' : 'reject';
-    mail(DB, x, k, { admit: '【援手3.0】錄取通知｜', wait: '【援手3.0】備取通知｜', reject: '【援手3.0】報名結果通知｜' }[k] + s.batch + ' ' + s.date);
+/* 這次要寄通知的人：已審查（通過或不符）、還沒通知過的；以及先前通知為備取／未錄取、現在已遞補為正取的 */
+function toNotify(DB, sid) {
+  var m = place(DB, sid);
+  return DB.apps.filter(function (x) {
+    if (x.sid !== sid || x.withdrawn || x.review === 'pending') return false;
+    if (!x.notice) return true;
+    return x.notice !== '正取' && x.notice !== '資格不符' && m[x.id].l === '正取';
+  });
+}
+/* 分批寄出審核結果（可以重複按；之後有新審查完的再按一次就會寄給新的人） */
+function notifySess(DB, sid, silent) {
+  var s = sessOf(DB, sid), m = place(DB, sid), L = toNotify(DB, sid), n = 0;
+  s.confirmed = true; if (s.status !== 'done') s.status = 'notified';
+  L.forEach(function (x) {
+    var l = m[x.id].l, k = l === '正取' ? (x.notice ? 'promote' : 'admit') : l.indexOf('備取') === 0 ? 'wait' : 'reject';
+    x.notice = l; if (silent) return; n++;
+    mail(DB, x, k, { admit: '【援手3.0】錄取通知｜', promote: '【援手3.0】遞補錄取通知｜', wait: '【援手3.0】備取通知｜', reject: '【援手3.0】報名結果通知｜' }[k] + s.batch + ' ' + s.date);
   });
   return n;
 }
+function confirmSess(DB, sid, silent) { return notifySess(DB, sid, silent); }
+/* 有人放棄：已經收到備取／未錄取通知的人，若因此遞補為正取，立刻寄遞補通知；還沒通知過的人留到下次寄通知 */
 function withdrawApp(DB, id) {
   var a = find(DB.apps, id), s = sessOf(DB, a.sid); a.withdrawn = true; a.notice = '已放棄';
   var m = place(DB, a.sid), promoted = [];
-  DB.apps.filter(function (x) { return x.sid === a.sid && !x.withdrawn; }).forEach(function (x) {
+  DB.apps.filter(function (x) { return x.sid === a.sid && !x.withdrawn && x.notice && x.notice !== '正取' && x.notice !== '資格不符'; }).forEach(function (x) {
     var l = m[x.id].l;
-    if (l === '正取' && x.notice !== '正取') { x.notice = '正取'; promoted.push(x.name); mail(DB, x, 'promote', '【援手3.0】遞補錄取通知｜' + s.batch + ' ' + s.date); }
-    else if (x.notice !== '正取') x.notice = l;
+    if (l === '正取') { x.notice = '正取'; promoted.push(x.name); mail(DB, x, 'promote', '【援手3.0】遞補錄取通知｜' + s.batch + ' ' + s.date); }
+    else if (l.indexOf('備取') === 0) x.notice = l;
   });
   return promoted;
 }
@@ -314,8 +332,8 @@ var NEEDK = [['stay', '住宿'], ['travel', '交通方式'], ['go', '去程'], [
 function needVal(x, k) { return k === 'go' || k === 'bk' ? legText(x, k) : String(x[k] || ''); }
 function needDiff(x, q) { var o = []; NEEDK.forEach(function (k) { var a = needVal(x, k[0]), b = needVal(q, k[0]); if (a !== b) o.push(k[1] + '：' + (a || '—') + ' → ' + (b || '—')); }); return o; }
 function stuStatus(a, s) {
-  if (a.withdrawn && !s.confirmed) return { l: '已取消', k: 'mute', t: '你已取消這筆報名' };
-  if (!s.confirmed) return { l: '待審查', k: 'info', t: '名單確認後統一以 Email 通知' };
+  if (a.withdrawn) return { l: '已取消', k: 'mute', t: '你已取消這筆報名' };
+  if (!a.notice) return { l: '待審查', k: 'info', t: '審查完成後會以 Email 通知結果' };
   if (s.status === 'done' && a.notice === '正取') return a.att.in && a.att.out ? { l: '已結訓', k: 'ok', t: '簽到 ' + a.att.in + '・簽退 ' + a.att.out } : { l: '未完成結訓', k: 'bad', t: '簽到或簽退紀錄不完整，請洽承辦' };
   var k = { 正取: 'ok', 已放棄: 'mute', 資格不符: 'bad', 未錄取: 'mute' }[a.notice] || 'warn';
   return { l: a.notice || '待審查', k: k, t: a.notice === '正取' ? '錄取信已寄出，上課日出示報到 QR' : String(a.notice || '').indexOf('備取') === 0 ? '有人放棄時依序遞補並通知' : '' };
@@ -339,7 +357,7 @@ var TABLES = {
   sessions: { sheet: '場次', cols: [['id', '場次ID'], ['batch', '場次名稱'], ['date', '上課日期'], ['place', '地點'], ['quota', '正取名額', 'n'], ['wait', '備取名額', 'n'], ['need', '教官需求', 'n'], ['regStart', '報名開始'], ['regEnd', '報名截止'], ['special', '專班（不開放報名）', 'b'], ['status', '階段', 'e:status'], ['confirmed', '名單已確認', 'b']] },
   apps: { sheet: '學員報名', cols: [['id', '報名編號'], ['sid', '場次ID'], ['time', '報名時間'], ['name', '姓名'], ['gender', '性別'], ['edu', '學歷'], ['email', 'Email'], ['phone', '行動電話'], ['tel', '市話'], ['city', '縣市'], ['dist', '區域'], ['addr', '地址'], ['idno', '身分證字號'], ['unit', '服務單位'], ['dept', '部門'], ['title', '職稱'], ['birth', '出生年月日'], ['ename', '英文姓名'], ['role', '報名身分'], ['diet', '飲食'], ['note', '備註'], ['nophoto', '不同意肖像使用', 'b'], ['licImg', '證照照片'], ['aiv', 'AI 判定', 'w'], ['licAI', 'AI 判讀內容（系統用）', 'j'], ['review', '資格審查', 'e:review'], ['revBy', '審查方式'], ['withdrawn', '已取消/放棄', 'b'], ['notice', '錄取結果'], ['code', '報到代碼'], ['att', '簽到簽退（系統用）', 'j'], ['attIn', '簽到時間', 'w'], ['attOut', '簽退時間', 'w']] },
   roster: { sheet: '教官名冊', cols: [['id', '教官ID'], ['regTime', '註冊時間'], ['name', '姓名'], ['email', 'Email'], ['idno', '身分證字號'], ['phone', '聯絡電話'], ['birth', '出生年月日'], ['school', '最高學歷學校科系'], ['level', '級別'], ['gradyear', '畢業年度（民國）'], ['eduImgs', '學歷證明檔案', 'L'], ['lics', '專業證照', 'L'], ['licImgs', '專業證照檔案', 'L'], ['job', '現職單位/職稱/年資'], ['unit', '服務單位'], ['acc', '參與台災ACC'], ['prof', '專業類別（顯示用）']] },
-  assign: { sheet: '教官報名', cols: [['id', '報名ID'], ['sid', '場次ID'], ['iid', '教官ID'], ['iname', '教官姓名', 'w'], ['time', '報名時間'], ['role', '希望單元'], ['st', '狀態', 'e:ist'], ['stay', '住宿'], ['travel', '交通'], ['diet', '飲食'], ['goKind', '去程車種'], ['goDate', '去程日期'], ['goFrom', '去程起站'], ['goTo', '去程抵達站'], ['goNo', '去程車次'], ['goTime', '去程發車時間'], ['bkKind', '回程車種'], ['bkDate', '回程日期'], ['bkFrom', '回程起站'], ['bkTo', '回程抵達站'], ['bkNo', '回程車次'], ['bkTime', '回程發車時間'], ['note', '備註'], ['reqText', '需求變更申請（待核准）', 'w'], ['req', '需求變更（系統用）', 'j']] },
+  assign: { sheet: '教官報名', cols: [['id', '報名ID'], ['sid', '場次ID'], ['iid', '教官ID'], ['iname', '教官姓名', 'w'], ['time', '報名時間'], ['role', '希望單元'], ['st', '狀態', 'e:ist'], ['stay', '住宿'], ['travel', '交通'], ['diet', '飲食'], ['goKind', '去程車種'], ['goDate', '去程日期'], ['goFrom', '去程起站'], ['goTo', '去程抵達站'], ['goNo', '去程車次'], ['goTime', '去程發車時間'], ['bkKind', '回程車種'], ['bkDate', '回程日期'], ['bkFrom', '回程起站'], ['bkTo', '回程抵達站'], ['bkNo', '回程車次'], ['bkTime', '回程發車時間'], ['note', '備註'], ['reqText', '需求變更申請（待核准）', 'w'], ['req', '需求變更（系統用）', 'j'], ['tixNote', '車票資訊'], ['tixFiles', '車票檔案', 'L'], ['tixSent', '車票寄出時間'], ['tixPub', '已寄出的車票（系統用）', 'j']] },
   accounts: { sheet: '帳號', cols: [['id', '帳號ID'], ['email', 'Email'], ['name', '姓名'], ['role', '身分', 'e:role'], ['iid', '教官編號'], ['acst', '狀態', 'e:acst'], ['must', '需改密碼', 'b'], ['salt', '鹽'], ['hash', '密碼雜湊'], ['fail', '失敗次數', 'n'], ['lock', '鎖定至', 'n'], ['last', '最後登入'], ['created', '建立時間']] },
   news: { sheet: '公告', cols: [['id', '公告ID'], ['date', '日期'], ['tag', '標籤'], ['title', '標題'], ['body', '內容'], ['link', '按鈕連到'], ['on', '上架', 'b']] },
   outbox: { sheet: '通知信', cols: [['id', '信件ID'], ['time', '時間'], ['to', '收件人'], ['toEmail', '收件 Email'], ['subject', '主旨'], ['kind', '類型'], ['sid', '場次ID'], ['appId', '學員報名編號'], ['iid', '教官ID'], ['name', '姓名'], ['sent', '寄送結果']] },
@@ -406,7 +424,11 @@ function viewFor(DB, acc) {
   var V = { sessions: acc && acc.role === 'adm' ? DB.sessions : DB.sessions.filter(function (s) { return s.status !== 'draft'; }), news: acc && acc.role === 'adm' ? DB.news : DB.news.filter(function (n) { return n.on; }), counts: counts, me: acc ? pubAcc(acc) : null, apps: [], roster: [], assign: [], accounts: [], outbox: [], authlog: [] };
   if (acc && acc.role === 'ins') {
     V.roster = DB.roster.filter(function (r) { return r.id === acc.iid; });
-    V.assign = DB.assign.filter(function (x) { return x.iid === acc.iid; });
+    /* 車票草稿教官看不到：只給最後一次寄出的版本 */
+    V.assign = DB.assign.filter(function (x) { return x.iid === acc.iid; }).map(function (x) {
+      var y = {}, pub = x.tixPub || null; Object.keys(x).forEach(function (k) { y[k] = x[k]; });
+      y.tixNote = pub ? pub.note : ''; y.tixFiles = pub ? pub.files : []; y.tixSent = pub ? x.tixSent : ''; delete y.tixPub; return y;
+    });
   }
   if (acc && acc.role === 'adm') {
     V.apps = DB.apps; V.roster = DB.roster; V.assign = DB.assign; V.accounts = DB.accounts.map(pubAcc);
@@ -443,6 +465,11 @@ function mailHTML(m, DB, qr, siteUrl) {
   else if (k === 'needreq') { var xr = DB.assign.filter(function (y) { return y.iid === m.iid && y.sid === m.sid; })[0] || {};
     body = '<div>承辦人員您好：<br><b>' + nm + '</b> 教官送出住宿／交通／飲食的變更申請，內容如下。請到' + site + '「承辦人員 > 教官報名審核」按「核准變更」或「退回」，核准前仍以原本的安排為準。</div>' + info +
       '<div style="font-size:14px;background:#FFF7ED;border:1px solid #FED7AA;border-radius:10px;padding:12px 14px">' + (xr.req ? needDiff(xr, xr.req).map(escH).join('<br>') : '（這筆申請已經處理過了）') + '</div>'; }
+  else if (k === 'tix') { var xa0 = DB.assign.filter(function (y) { return y.iid === m.iid && y.sid === m.sid; })[0] || {}, pb = xa0.tixPub || { note: xa0.tixNote, files: xa0.tixFiles }, xt = { tixNote: pb.note, travel: xa0.travel }, nf = (pb.files || []).length; LEGS.forEach(function (l) { ['Kind', 'Date', 'From', 'To', 'No', 'Time'].forEach(function (f) { xt[l[0] + f] = xa0[l[0] + f]; }); });
+    body = '<div>' + nm + ' 教官您好：<br>承辦人員已為您購買好本場次的車票，資訊如下。</div>' + info +
+      (xt.tixNote ? '<div style="font-size:15px;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;padding:12px 14px">' + escH(xt.tixNote).replace(/\n/g, '<br>') + '</div>' : '') +
+      (xt.travel === PT ? '<div style="font-size:14px">' + LEGS.map(function (l) { return l[1] + '｜' + escH(legText(xt, l[0]) || '—'); }).join('<br>') + '</div>' : '') +
+      '<div style="font-size:14px;color:#4B5563">' + (nf ? '車票檔案共 ' + nf + ' 個，已附在這封信，也可以登入' + site + '的「教官」專區查看與下載。' : '也可以登入' + site + '的「教官」專區查看。') + '</div>'; }
   else if (k === 'insno') body = '<div>' + nm + ' 教官您好：<br>感謝您報名擔任本場次教官。本場次教官名額已滿，這次未能安排，歡迎報名其他場次。</div>' + info;
   else if (a) body = '<div>' + nm + ' 您好：<br>感謝報名。本梯次報名結果：<b>' + escH(a.notice) + '</b>。' + (a.notice === '資格不符' ? '如有疑問請回覆本信洽詢。' : '歡迎報名後續梯次。') + '</div>' + info;
   else body = '<div>' + nm + ' 您好：</div>' + info;
@@ -530,7 +557,7 @@ var ACTIONS = {
     var a = chkApp_(DB, p), s = sessOf(DB, a.sid), pr = [];
     if (a.withdrawn) throw E_('這筆報名已經取消');
     if (s.status === 'done') throw E_('課程已結束，無法取消');
-    if (s.confirmed) pr = withdrawApp(DB, a.id); else { a.withdrawn = true; a.notice = '已放棄'; }
+    pr = withdrawApp(DB, a.id);
     mail(DB, a, 'cancel', '【援手3.0】取消報名確認｜' + s.batch + ' ' + s.date);
     return { res: { promoted: pr.length, apps: lookupList_(DB, p.email, p.tail) } };
   },
@@ -549,7 +576,7 @@ var ACTIONS = {
     if (edu.length > 5 || lic.length > 5) throw E_('每一項最多 5 個檔案');
     var r = pwRule(p.pw); if (r) throw E_(r);
     if (p.pw !== p.pw2) throw E_('兩次輸入的密碼不一樣');
-    var sids = (p.sess || []).filter(function (sid) { var s = sessOf(DB, sid); return s && s.status !== 'done' && s.status !== 'draft' && !s.special; });
+    var sids = []; /* 註冊時不能報名場次：帳號核准後才能在「教官」專區報名 */
     var iid = nextId(DB, 'I'), nm = String(p.name).trim();
     var put = function (L, kind) { return L.map(function (u, k) { return ctx.storeImg ? ctx.storeImg(u, '教官' + kind + '_' + iid + '_' + nm + '_' + (k + 1)) : u; }); };
     var job = String(p.job).trim();
@@ -620,9 +647,9 @@ var ACTIONS = {
     setPw(a, pw, true); DB.accounts.push(a); logA(DB, em, role, true, '建立帳號（' + acc.name + '）');
     return { res: { name: a.name, pw: pw } };
   },
-  rev: function (DB, p) { var a = find(DB.apps, p.id); if (!a) throw E_('找不到報名'); if (sessOf(DB, a.sid).confirmed) throw E_('名單已確認，不能再改審查結果'); if (p.r !== 'pass' && p.r !== 'fail') throw E_('請選擇通過或不符'); a.review = p.r; a.revBy = ''; return {}; },
-  confirm: function (DB, p) { var s = sessOf(DB, p.sid); if (!s || s.confirmed) throw E_('這個場次的名單已確認過'); return { res: { n: confirmSess(DB, p.sid) } }; },
-  withdraw: function (DB, p) { return { res: { promoted: withdrawApp(DB, p.id) } }; },
+  rev: function (DB, p) { var a = find(DB.apps, p.id); if (!a) throw E_('找不到報名'); if (a.notice) throw E_('已經寄出審核結果通知，不能再改審查結果'); if (p.r !== 'pass' && p.r !== 'fail') throw E_('請選擇通過或不符'); a.review = p.r; a.revBy = ''; return {}; },
+  confirm: function (DB, p) { var s = sessOf(DB, p.sid); if (!s) throw E_('找不到場次'); var n = notifySess(DB, p.sid); if (!n) throw E_('目前沒有需要通知的人（待審的人不會寄）'); return { res: { n: n } }; },
+  withdraw: function (DB, p) { var a = find(DB.apps, p.id); if (!a || a.withdrawn) throw E_('找不到這筆報名或已經放棄'); var pr = withdrawApp(DB, p.id), s = sessOf(DB, a.sid); mail(DB, a, 'cancel', '【援手3.0】取消報名確認｜' + s.batch + ' ' + s.date); return { res: { promoted: pr } }; },
   close: function (DB, p) { var s = sessOf(DB, p.sid); if (s) s.status = 'review'; return {}; },
   finish: function (DB, p) { var s = sessOf(DB, p.sid); if (s) s.status = 'done'; return {}; },
   /* 開設場次：draft=true 存草稿（只有承辦看得到），否則直接公告；帶 id 表示編輯原本的草稿 */
@@ -648,6 +675,26 @@ var ACTIONS = {
     if (x.st === 2 || x.st === 3) mailIns(DB, x.iid, x.st === 2 ? 'insok' : 'insno', '【援手3.0】教官報名結果｜' + s.batch + ' ' + s.date, x.sid);
     return { res: { name: r.name || '', st: x.st } };
   },
+  /* 承辦人員把買好的車票（說明＋檔案）存到這筆教官報名，可選擇同時寄信給教官 */
+  tix: function (DB, p, acc, ctx) {
+    var x = find(DB.assign, p.id); if (!x) throw E_('找不到這筆教官報名');
+    if (x.st !== 2) throw E_('只有已錄取的教官可以寄車票');
+    var s = sessOf(DB, x.sid), r = find(DB.roster, x.iid) || {}, old = x.tixFiles || [];
+    var keep = (p.keep || []).filter(function (u) { return old.indexOf(u) >= 0; });
+    var add = (p.files || []).slice(0, 10).map(function (f, k) {
+      var d = String(f && f.data || f || '');
+      if (!/^data:(image\/[\w+.-]+|application\/pdf);base64,/.test(d)) throw E_('車票檔案只接受圖片或 PDF');
+      if (!(ctx && ctx.storeImg)) return d;
+      var u = ctx.storeImg(d, '車票_' + s.batch + '_' + x.id + '_' + (r.name || '') + '_' + (k + 1));
+      return /^data:application\/pdf/.test(d) && !/^data:/.test(u) ? u + '#pdf' : u;
+    });
+    x.tixNote = String(p.note || '').trim(); x.tixFiles = keep.concat(add);
+    if (p.send) {
+      if (!x.tixNote && !x.tixFiles.length) throw E_('請先填寫車票資訊或上傳車票檔案');
+      x.tixSent = stamp(); x.tixPub = { note: x.tixNote, files: x.tixFiles.slice(), time: x.tixSent }; mailIns(DB, x.iid, 'tix', '【援手3.0】您的車票｜' + s.batch + ' ' + s.date, x.sid);
+    }
+    return { res: { name: r.name || '', sent: !!p.send } };
+  },
   addinst: function (DB, p) {
     if (!find(DB.roster, p.iid)) throw E_('請選擇教官');
     if (DB.assign.some(function (x) { return x.sid === p.sid && x.iid === p.iid && x.st !== 5; })) throw E_('這位教官已在這個場次');
@@ -668,7 +715,7 @@ var ACTIONS = {
     else if (a.att[k]) L = { ok: false, name: a.name, msg: '已' + lab + '（' + a.att[k] + '），不重複記錄' };
     else if (!isIn && !a.att.in) L = { ok: false, name: a.name, msg: '尚未簽到，無法簽退' };
     else {
-      a.att[k] = hhmm(); a.att[k + 'By'] = p.by === '人工' ? '人工' : 'QR'; if (p.by === '人工') a.att[k + 'Why'] = p.reason || '';
+      a.att[k] = /^([01]\d|2[0-3]):[0-5]\d$/.test(p.at || '') ? p.at : hhmm(); a.att[k + 'By'] = p.by === '人工' ? '人工' : 'QR'; if (p.by === '人工') a.att[k + 'Why'] = p.reason || '';
       L = { ok: true, name: a.name, msg: lab + '成功 ' + a.att[k] + (p.by === '人工' ? '（人工）' : '') + '・' + a.unit };
     }
     return { res: L };
@@ -773,11 +820,30 @@ async function act(name,p,ok){const r=await call(name,p);if(r.skip)return r;
  if(ok)toast(typeof ok==='function'?ok(r.res||{}):ok);render();return r}
 /* 上傳的圖片：正式版存在雲端硬碟，要看時才向後端拿 */
 const IMGC={};
-const imgTag=(u,alt,attrs='')=>!u?'':/^data:/.test(u)?`<img src="${u}" alt="${esc(alt)}" ${attrs}>`:IMGC[u]?`<img src="${IMGC[u]}" alt="${esc(alt)}" ${attrs}>`:`<img data-src="${esc(u)}" alt="${esc(alt)}" ${attrs}>`;
+/* 還沒拿到圖片時先顯示「照片載入中…」；拿不到就把原因直接畫在圖上 */
+const imgPh=t=>'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="360"><rect width="100%" height="100%" fill="#F3F4F6"/><text x="50%" y="50%" text-anchor="middle" dominant-baseline="middle" font-family="sans-serif" font-size="24" fill="#6B7280">${String(t).replace(/[&<>]/g,'')}</text></svg>`);
+const imgTag=(u,alt,attrs='')=>!u?'':/^data:/.test(u)?`<img src="${u}" alt="${esc(alt)}" ${attrs}>`:IMGC[u]?`<img src="${IMGC[u]}" alt="${esc(alt)}" ${attrs}>`:`<img data-src="${esc(u)}" src="${imgPh('照片載入中…')}" alt="${esc(alt)}" ${attrs}>`;
 const driveLink=u=>CLOUD&&/^https:\/\/(drive|docs)\.google\.com\//.test(u||'')?` <a class="small" href="${esc(u)}" target="_blank" rel="noopener">在雲端硬碟開啟 ↗</a>`:'';
+const IMGQ={};
 function hydrate(root=document){root.querySelectorAll('img[data-src]').forEach(im=>{const u=im.dataset.src;
  if(IMGC[u]){im.src=IMGC[u];im.removeAttribute('data-src');return}
- if(im._ld)return;im._ld=1;call('img',{url:u},{bg:true}).then(r=>{if(r.ok&&r.res){IMGC[u]=r.res.data;document.querySelectorAll('img[data-src]').forEach(x=>{if(x.dataset.src===u){x.src=r.res.data;x.removeAttribute('data-src')}})}else im.alt='（無法載入：'+(r.err||'')+'）'})})}
+ IMGQ[u]=IMGQ[u]||call('img',{url:u},{bg:true}).then(r=>{if(!(r.ok&&r.res))delete IMGQ[u];return r});
+ IMGQ[u].then(r=>{const ok=r.ok&&r.res;if(ok)IMGC[u]=r.res.data;document.querySelectorAll('img[data-src]').forEach(x=>{if(x.dataset.src!==u)return;if(ok){x.src=r.res.data;x.removeAttribute('data-src')}else x.src=imgPh('照片無法載入：'+(r.err||'請重新整理再試'))})})})}
+
+/* 車票檔案：圖片顯示縮圖，PDF 顯示按鈕；按下後開新分頁（或下載） */
+const tixHas=x=>!!(x.tixNote||(x.tixFiles||[]).length),tixDirty=x=>tixHas(x)&&(!x.tixPub||x.tixPub.note!==(x.tixNote||'')||JSON.stringify(x.tixPub.files||[])!==JSON.stringify(x.tixFiles||[]));
+const tixState=x=>!x.tixPub?(tixHas(x)?'車票草稿（未寄出）':'寄車票'):tixDirty(x)?'車票（有修改未寄出）':'車票（已寄出）';
+const isPdf=u=>/^data:application\/pdf|#pdf$/.test(u||'');
+const tixList=(L,rm)=>(L||[]).map((u,i)=>`<div class="tixf">${isPdf(u)?`<div class="tixpdf">PDF</div>`:imgTag(u,'車票 '+(i+1),'class="tiximg"')}<div class="row" style="gap:6px"><button type="button" class="btn s" data-act="tixopen" data-u="${esc(u)}" data-n="車票${i+1}">開啟／下載</button>${rm?`<label class="chk small"><input type="checkbox" name="keep" value="${esc(u)}" checked>保留</label>`:''}</div></div>`).join('');
+async function fileData(u){if(/^data:/.test(u))return u;if(IMGC[u])return IMGC[u];const r=await call('img',{url:u},{msg:'下載檔案中…'});if(!(r.ok&&r.res)){toast(r.err||'檔案無法開啟');return ''}IMGC[u]=r.res.data;return r.res.data}
+async function tixAdd(files){U.tixUp=U.tixUp||[];
+ for(const f of [...files]){if(U.tixUp.length>=10){toast('一次最多 10 個檔案');break}
+  if(f.type==='application/pdf'){if(f.size>5e6){toast(f.name+' 超過 5MB，請壓縮後再上傳');continue}
+   const d=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.onerror=()=>r('');fr.readAsDataURL(f)});if(d)U.tixUp.push({name:f.name,data:d});continue}
+  if(!/^image\//.test(f.type)){toast(f.name+' 不是圖片或 PDF');continue}
+  try{const bm=await createImageBitmap(f),sc=Math.min(1,1600/Math.max(bm.width,bm.height)),c=document.createElement('canvas');c.width=Math.round(bm.width*sc);c.height=Math.round(bm.height*sc);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(bm,0,0,c.width,c.height);U.tixUp.push({name:f.name,data:c.toDataURL('image/jpeg',.85)})}catch(e){toast(f.name+' 無法讀取')}}
+ const b=$('#tixnew');if(b)b.innerHTML=tixNewHTML()}
+const tixNewHTML=()=>(U.tixUp||[]).map((f,i)=>`<span class="pill">${esc(f.name)} <button type="button" class="lnk" data-act="tixdel" data-v="${i}" aria-label="移除 ${esc(f.name)}">✕</button></span>`).join(' ');
 
 /* ---------- 登入／登出 ---------- */
 async function doLogin(role,email,pw){const r=await call('login',{role,email,pw});if(r.skip)return;
@@ -817,7 +883,6 @@ function regView(m){const open=S.sessions.filter(s=>s.status!=='done'&&!s.specia
  <div class="upf"><b>專業證照圖檔 *</b><span class="small">如醫師、護理師、EMT-P 證書，最多 5 個檔案</span><div class="upl" id="up-lic">${upHTML('lic')}</div></div>
  <label>現職單位／職稱／教學年資／實務年資／研究年資 *（至多三項）<input name="job" required placeholder="如：XX 醫學大學/助理教授/7/7/7"></label>
  <fieldset class="rg"><legend>是否參與台災 ACC 課程 *</legend><label class="chk"><input type="radio" name="acc" value="是" required>是</label><label class="chk"><input type="radio" name="acc" value="否">否</label></fieldset>
- <fieldset class="rg"><legend>報名場次 *（可複選，目前開放中的場次）</legend>${open.map(s=>`<label class="chk"><input type="checkbox" name="sess" value="${s.id}">${esc(s.date.slice(0,10))} ${esc(s.batch)} ${esc(s.place)}</label>`).join('')||'<span class="small">目前沒有開放中的場次，核准後可再報名。</span>'}</fieldset>
  <h3 class="fs" style="margin:6px 0 0">設定登入密碼</h3>
  <label>密碼 *<input name="pw" type="password" required autocomplete="new-password" placeholder="至少 8 碼，含英文和數字"></label>
  <label>再輸入一次密碼 *<input name="pw2" type="password" required autocomplete="new-password"></label>
@@ -1111,6 +1176,7 @@ inst(){const acc=S.me||{},me=S.roster.find(r=>r.id===acc.iid),wait=!!acc.pending
   ${x.st===3?`<p class="small" style="margin-bottom:0">這個場次教官名額已滿，感謝你的報名，歡迎報名其他場次。</p>`
   :s.status==='done'?`<p class="small" style="margin-bottom:0">課程已結束，感謝支援。住宿：${esc(x.stay||'—')}・交通：${esc(travelText(x)||'—')}・飲食：${esc(x.diet||'—')}</p>`
   :`<p class="small">${x.st===4?'承辦人員審核中，結果會寄到你的 Email。需求可以先填，審核前都能直接修改。':'已錄取，以下是承辦人員確認過的安排。要修改請直接改好送出，<b>承辦人員核准後才會生效</b>。'}</p>
+  ${x.st===2&&(x.tixNote||(x.tixFiles||[]).length)?`<div class="note k-ok" style="margin-bottom:12px"><b style="font-size:16px">🎫 你的車票</b>${x.tixSent?`<span class="small" style="color:inherit">（${esc(x.tixSent)} 寄出）</span>`:''}${x.tixNote?`<div style="margin-top:6px;white-space:pre-wrap">${esc(x.tixNote)}</div>`:''}${(x.tixFiles||[]).length?`<div class="tixs" style="margin-top:8px">${tixList(x.tixFiles)}</div>`:''}</div>`:''}
   ${x.req?`<div class="note k-warn" style="margin-bottom:12px"><b>變更申請待核准</b>（${esc(x.req.time||'')} 送出）<br>${needDiff(x,x.req).map(esc).join('<br>')}<div class="small" style="color:inherit;margin-top:4px">核准前仍以原本的安排為準。下方欄位顯示的是你申請的新內容，可以再修改後重新送出。</div><div style="margin-top:8px"><button type="button" class="btn s no" data-act="needcancel" data-v="${x.id}">${U.needAsk===x.id?'再按一次確認撤回':'撤回變更申請'}</button></div></div>`:''}
   <div class="form">${needs(x.req?{...x,...x.req}:x,s)}</div>
   <div class="row" style="margin-top:12px"><button class="btn p">${x.st===2?'送出變更申請':'更新需求'}</button>${s.status!=='done'?`<button type="button" class="btn s no" data-act="inscancel" data-v="${x.id}">${U.cancelAsk===x.id?'再按一次確認取消':'取消報名'}</button>`:''}</div>`}</form>`}).join('')||'<p class="mute">你還沒有報名任何場次。</p>'}
@@ -1136,19 +1202,18 @@ sessions(){const e=U.editSid&&S.sessions.find(x=>x.id===U.editSid&&x.status==='d
   <td>${s.status==='draft'?`<button class="btn s" data-act="sessedit" data-v="${s.id}">編輯</button> <button class="btn s ok" data-act="sesspub" data-v="${s.id}">公告</button> <button class="btn s no" data-act="sessdel" data-v="${s.id}">${U.sdelAsk===s.id?'再按一次確認刪除':'刪除'}</button>`:`${s.status==='open'?`<button class="btn s" data-act="close" data-v="${s.id}">截止報名</button> `:''}${!s.confirmed?`<button class="btn s" data-act="go" data-v="review:${s.id}">審查</button> `:''}${s.status==='notified'?`<button class="btn s" data-act="go" data-v="checkin:${s.id}">簽到退</button> `:''}<button class="btn s" data-act="go" data-v="instructors:${s.id}">教官</button>`}</td></tr>`}).join('')}</tbody></table></div>
  <p class="small">階段：報名中 → 截止・審查中 → 確認名單並統一通知 → 上課 QR 簽到退 → 結訓・開放證書</p>`},
 
-review(){const s=sess(U.rsid)||S.sessions[0],m=place(S,s.id),list=S.apps.filter(a=>a.sid===s.id);
+review(){const s=sess(U.rsid)||S.sessions[0],m=place(S,s.id),list=S.apps.filter(a=>a.sid===s.id),todo=toNotify(S,s.id),tn=todo.length,pendAll=list.filter(a=>!a.withdrawn&&a.review==='pending').length;
  const c=k=>list.filter(a=>m[a.id].l.startsWith(k)).length,pend=list.filter(a=>m[a.id].l==='正取'&&a.review==='pending').length;
  return `<div class="row">${sessSelect('rsid',()=>true)}<div class="grow small">名額：正取 ${s.quota}・備取 ${s.wait}</div></div>
  <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))"><div class="stat">正取<b style="color:var(--ok)">${c('正取')}／${s.quota}</b></div><div class="stat">候補<b style="color:var(--warn)">${c('備取')}／${s.wait}</b></div><div class="stat">資格不符<b style="color:var(--bad)">${c('資格不符')}</b></div><div class="stat">正取中待審<b>${pend}</b></div></div>
- <div class="note k-info">依報名先後排序。AI 判定證照合格、姓名相符者會<b>自動通過</b>；「AI 待確認」與「AI 不符」請按「查看」核對後決定。已審查的案件要改判，請按「更改」。按「不符」後該員移出，<b>備取第 1 順位自動遞補正取</b>，其餘備取往前。審查期間<b>不寄任何通知</b>。${s.confirmed?'<br><b>名單已確認並鎖定，審查結果不能再修改。</b>學員若要放棄，可自行到「錄取查詢」取消報名，系統會自動遞補，並只寄信給遞補上的人。':''}</div>
- <div class="tw"><table class="stack"><thead><tr><th>#</th><th>姓名</th><th>報名身分・單位</th><th>聯絡</th><th>證照</th><th>審查</th><th>目前結果</th><th>操作</th></tr></thead><tbody>
+ <div class="note k-info">依報名先後排序。AI 判定證照合格、姓名相符者會<b>自動通過</b>；「AI 待確認」與「AI 不符」請按「查看」核對後決定。按「不符」後該員移出，後面的人依序往前遞補。<br>審查好一批就可以按下方「寄出審核結果通知」，<b>可以分批、重複寄</b>；已通知的人結果就固定，正取名額保留給他。之後有人放棄，<b>已收到備取通知的人會自動遞補並立刻收到通知</b>。</div>
+ <div class="tw"><table class="stack"><thead><tr><th>#</th><th>姓名</th><th>報名身分・單位</th><th>聯絡</th><th>證照</th><th>審查</th><th>目前結果</th><th>通知</th><th>操作</th></tr></thead><tbody>
  ${list.map((a,i)=>{const r=m[a.id];const rv={pass:['通過','ok'],fail:['不符','bad'],pending:['待審','mute']}[a.review];
   const two=`<button class="btn s ok" data-act="rev" data-v="${a.id}:pass">通過</button> <button class="btn s no" data-act="rev" data-v="${a.id}:fail">不符</button>`;
-  const act=s.confirmed?'<span class="small">已鎖定</span>':a.review==='pending'?two:U.revEdit===a.id?`${a.review==='pass'?`<button class="btn s no" data-act="rev" data-v="${a.id}:fail">改為不符</button>`:`<button class="btn s ok" data-act="rev" data-v="${a.id}:pass">改為通過</button>`} <button class="btn s" data-act="revedit" data-v="">取消</button>`:`<button class="btn s" data-act="revedit" data-v="${a.id}">更改</button>`;
-  const shown=s.confirmed?{l:a.notice,k:r.k}:r;
-  return `<tr><td>${i+1}</td><td><b>${esc(a.name)}</b><div class="small">${esc(a.id)}</div></td><td>${esc(a.role)}<div class="small">${esc(a.unit)}</div></td><td class="small">${esc(a.phone)}<br>${esc(a.email)}</td><td>${a.licAI?badge(...(AIS[a.licAI.verdict]||AIS.review)):a.licImg?badge('人工審核','mute'):badge('未上傳','mute')}${a.licImg||a.licDemo?` <button class="btn s" data-act="licview" data-v="${a.id}">查看</button>`:''}</td><td>${badge(a.revBy==='AI'&&a.review==='pass'?'AI 自動通過':rv[0],rv[1])}</td><td>${badge(shown.l,shown.k)}</td><td>${act}</td></tr>`}).join('')||'<tr><td colspan="8" class="mute">尚無報名</td></tr>'}</tbody></table></div>
- ${s.confirmed?`<div class="note k-ok"><b>名單已確認並通知。</b> 結果已同步到學員查詢頁。<a href="#mail">查看寄出的通知信</a></div>`
- :`<section class="card row" style="border:2px solid var(--ink)"><div class="grow"><b>確認名單並統一通知</b><div class="small">鎖定名單，一次寄出：錄取（含個人報到 QR）、備取（含順位）、未錄取／資格不符通知。${pend?`<b style="color:var(--bad)">尚有 ${pend} 位正取未審查。</b>`:''}</div></div><button class="btn p" data-act="confirm" data-v="${s.id}" ${list.length?'':'disabled'}>確認名單・寄出 ${list.length} 封</button></section>`}`},
+  const act=a.withdrawn?'—':a.notice?(U.wdAsk===a.id?`<button class="btn s no" data-act="wd" data-v="${a.id}">確定代為取消</button> <button class="btn s" data-act="wdno">不要</button>`:`<button class="btn s" data-act="wdask" data-v="${a.id}" title="學員來電要放棄時使用">代為取消</button>`):a.review==='pending'?two:U.revEdit===a.id?`${a.review==='pass'?`<button class="btn s no" data-act="rev" data-v="${a.id}:fail">改為不符</button>`:`<button class="btn s ok" data-act="rev" data-v="${a.id}:pass">改為通過</button>`} <button class="btn s" data-act="revedit" data-v="">取消</button>`:`<button class="btn s" data-act="revedit" data-v="${a.id}">更改</button>`;
+  const shown=r,nt=a.withdrawn?'—':todo.includes(a)?badge(a.notice?'待寄遞補':'待寄','warn'):a.notice?badge('已通知：'+a.notice,'ok'):'<span class="small">審查後才寄</span>';
+  return `<tr><td>${i+1}</td><td><b>${esc(a.name)}</b><div class="small">${esc(a.id)}</div></td><td>${esc(a.role)}<div class="small">${esc(a.unit)}</div></td><td class="small">${esc(a.phone)}<br>${esc(a.email)}</td><td>${a.licAI?badge(...(AIS[a.licAI.verdict]||AIS.review)):a.licImg?badge('人工審核','mute'):badge('未上傳','mute')}${a.licImg||a.licDemo?` <button class="btn s" data-act="licview" data-v="${a.id}">查看</button>`:''}</td><td>${badge(a.revBy==='AI'&&a.review==='pass'?'AI 自動通過':rv[0],rv[1])}</td><td>${badge(shown.l,shown.k)}</td><td>${nt}</td><td>${act}</td></tr>`}).join('')||'<tr><td colspan="9" class="mute">尚無報名</td></tr>'}</tbody></table></div>
+ <section class="card row" style="border:2px solid var(--ink)"><div class="grow"><b>寄出審核結果通知</b><div class="small">只寄給<b>已審查、還沒通知</b>的人：錄取（含個人報到 QR）、備取（含順位）、未錄取／資格不符。待審的人不會寄，審好再按一次即可。${pendAll?`<b style="color:var(--bad)">還有 ${pendAll} 位待審。</b>`:''}${s.confirmed?' <a href="#mail">查看已寄出的通知信</a>':''}</div></div><button class="btn p" data-act="confirm" data-v="${s.id}" ${tn?'':'disabled'}>${tn?`寄出 ${tn} 封通知`:'目前沒有要寄的'}</button></section>`},
 
 instructors(){const s=sess(U.isid)||S.sessions[0],L=S.assign.filter(x=>x.sid===s.id&&x.st!==5),ok=L.filter(x=>x.st===2),pend=L.filter(x=>x.st===4).length,reqs=L.filter(x=>x.req);
  const free=S.roster.filter(r=>!L.some(x=>x.iid===r.id));
@@ -1156,7 +1221,7 @@ instructors(){const s=sess(U.isid)||S.sessions[0],L=S.assign.filter(x=>x.sid===s
  <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))"><div class="stat">已錄取教官<b>${ok.length}／${s.need}</b></div><div class="stat">待審核<b style="color:var(--warn)">${pend} 人</b></div><div class="stat">待核准變更<b style="color:var(--warn)">${reqs.length} 筆</b></div><div class="stat">住宿<b>${ok.filter(x=>x.stay&&x.stay!=='不需要').length} 人</b></div><div class="stat">統一訂票<b>${ok.filter(x=>x.travel===PT).length} 人</b></div><div class="stat">高鐵票<b>${tix(ok,'高鐵')} 張</b></div><div class="stat">台鐵票<b>${tix(ok,'台鐵')} 張</b></div><div class="stat">素食<b>${ok.filter(x=>x.diet==='素').length} 人</b></div></div>
  <div class="tw"><table class="stack"><thead><tr><th>教官</th><th>希望單元</th><th>狀態</th><th>住宿</th><th>交通</th><th>飲食</th><th>動作</th></tr></thead><tbody>
  ${L.map(x=>{const r=S.roster.find(y=>y.id===x.iid);const r2=r||{name:'?',phone:''};
-  return `<tr><td><b>${esc(r2.name)}</b>${r2.prof||r2.unit?`<div class="small">${esc([r2.prof,r2.unit].filter(Boolean).join('・'))}</div>`:''}<div class="small">${esc(r2.phone)}</div></td><td>${esc(x.role)}${x.note?`<div class="small">${esc(x.note)}</div>`:''}</td><td>${ist(x)}</td><td>${esc(x.stay||'—')}</td><td>${esc(x.travel||'—')}${x.travel===PT?LEGS.map(l=>`<div class="small">${l[1]}：${esc(legText(x,l[0])||'—')}</div>`).join(''):''}</td><td>${esc(x.diet||'—')}</td><td>${x.st===4?`<button class="btn s ok" data-act="insdecide" data-v="${x.id}:2">錄取</button> <button class="btn s no" data-act="insdecide" data-v="${x.id}:3">不錄取</button>`:x.req?`<div class="note k-warn small" style="padding:8px 10px;min-width:220px"><b>教官申請變更</b>（${esc(x.req.time||'')}）<br>${needDiff(x,x.req).map(esc).join('<br>')}<div style="margin-top:6px"><button class="btn s ok" data-act="needok" data-v="${x.id}:1">核准變更</button> <button class="btn s no" data-act="needok" data-v="${x.id}:0">退回</button></div></div>`:'<span class="small">—</span>'}</td></tr>`}).join('')||'<tr><td colspan="7" class="mute">還沒有教官報名這個場次</td></tr>'}</tbody></table></div>
+  return `<tr><td><b>${esc(r2.name)}</b>${r2.prof||r2.unit?`<div class="small">${esc([r2.prof,r2.unit].filter(Boolean).join('・'))}</div>`:''}<div class="small">${esc(r2.phone)}</div></td><td>${esc(x.role)}${x.note?`<div class="small">${esc(x.note)}</div>`:''}</td><td>${ist(x)}</td><td>${esc(x.stay||'—')}</td><td>${esc(x.travel||'—')}${x.travel===PT?LEGS.map(l=>`<div class="small">${l[1]}：${esc(legText(x,l[0])||'—')}</div>`).join(''):''}</td><td>${esc(x.diet||'—')}</td><td>${x.st===4?`<button class="btn s ok" data-act="insdecide" data-v="${x.id}:2">錄取</button> <button class="btn s no" data-act="insdecide" data-v="${x.id}:3">不錄取</button>`:x.req?`<div class="note k-warn small" style="padding:8px 10px;min-width:220px"><b>教官申請變更</b>（${esc(x.req.time||'')}）<br>${needDiff(x,x.req).map(esc).join('<br>')}<div style="margin-top:6px"><button class="btn s ok" data-act="needok" data-v="${x.id}:1">核准變更</button> <button class="btn s no" data-act="needok" data-v="${x.id}:0">退回</button></div></div>`:x.st===2?'':'<span class="small">—</span>'}${x.st===2?`<div style="margin-top:6px"><button class="btn s ${tixDirty(x)?'p':''}" data-act="tix" data-v="${x.id}">${tixState(x)}</button>${x.tixSent?`<div class="small">${esc(x.tixSent)}</div>`:''}</div>`:''}</td></tr>`}).join('')||'<tr><td colspan="7" class="mute">還沒有教官報名這個場次</td></tr>'}</tbody></table></div>
  <form class="card row" data-form="addinst" style="align-items:flex-end"><label class="grow">承辦直接安排教官（不用報名）<select name="iid">${free.map(r=>`<option value="${r.id}">${esc(r.name)}</option>`).join('')}</select></label><label class="grow">授課單元<input name="role" value="情境演練"></label><button class="btn d" ${free.length?'':'disabled'}>加入</button></form>
  <section class="card row"><div class="grow small">教官在網站上報名，承辦人員按「錄取」或「不錄取」，系統會寄 Email 通知；錄取者填的食宿交通會自動回填；錄取與否決定後就不能再改。錄取後教官若修改住宿、交通或飲食，系統會寄信通知承辦人員，並在「動作」欄出現變更內容，按「核准變更」才生效。行前通知含集合時間、住宿、接駁與講義連結。</div><button class="btn" data-act="copylist">複製食宿交通・訂票清單</button><button class="btn p" data-act="brief" ${ok.length?'':'disabled'}>寄出行前通知（${ok.length}）</button></section>`},
 
@@ -1183,19 +1248,20 @@ mail(){const M=S.outbox;const cur=M.find(m=>m.id===U.mail)||M[0];
  return `${CLOUD?'<div class="note k-info">這裡列出系統產生的每一封通知信，右側可看寄送結果。是否真的寄出，由 Google 試算表「設定」工作表的「寄送 Email」決定；寄不出去的信，可在試算表選單「援手 3.0 &gt; 補寄未寄出的通知信」重寄。</div>':'<div class="note k-warn">試用版不會真的寄信，這裡列出系統「會寄出」的每一封信。正式版用 Gmail 寄出。</div>'}
  ${M.length?`<div class="mailbox"><div>${M.slice(0,40).map(m=>`<button class="mi ${m===cur?'on':''}" data-act="pickmail" data-v="${m.id}"><b>${esc(m.name)}</b> <span class="small">${esc(m.time)}</span><div class="small">${esc(m.subject)}</div>${CLOUD&&m.sent?`<div class="small" style="color:${/^已寄出/.test(m.sent)?'var(--ok)':'var(--warn)'}">${esc(m.sent)}</div>`:''}</button>`).join('')}</div><div>${mailView(cur)}</div></div>`:'<p class="mute">尚無信件</p>'}`},
 
-accounts(){const m=S.me,L=S.accounts,role=U.newrole||'ins',free=S.roster.filter(r=>!L.some(a=>a.iid===r.id));
+accounts(){const m=S.me,ALL=S.accounts,tab=U.accTab||'ins',L=ALL.filter(a=>tab==='adm'?a.role==='adm':a.role!=='adm'),role=U.newrole||'ins',free=S.roster.filter(r=>!ALL.some(a=>a.iid===r.id));
  const st=a=>a.pending?badge('待核准','warn'):!a.active?badge('已停用','mute'):a.lock>Date.now()?badge('鎖定中','bad'):a.must?badge('待改密碼','warn'):badge('啟用','ok');
- const pn=L.filter(a=>a.pending).length;
+ const pn=ALL.filter(a=>a.pending).length,nI=ALL.filter(a=>a.role!=='adm').length,nA=ALL.length-nI;
+ const tabs=`<div class="roles" style="background:var(--soft);margin-bottom:12px"><a href="#accounts" data-act="acctab" data-v="ins" class="${tab==='ins'?'on':''}" style="color:var(--ink)">教官（${nI}${pn?`・待核准 ${pn}`:''}）</a><a href="#accounts" data-act="acctab" data-v="adm" class="${tab==='adm'?'on':''}" style="color:var(--ink)">承辦人員（${nA}）</a></div>`;
  return `${pn?`<div class="note k-warn"><b>有 ${pn} 位教官註冊待核准。</b>核准前對方可以登入，但不能報名場次。</div>`:''}<div class="note k-info">承辦人員與教官要登入才能使用，學員不需要帳號。密碼只存加密後的雜湊值，連承辦人員也看不到原本的密碼；有人忘記密碼時，按「重設密碼」產生臨時密碼給對方。${CLOUD?'所有帳號也列在 Google 試算表的「帳號」工作表。':''}</div>
  ${U.tmp?`<div class="note k-ok" role="status"><b>${esc(U.tmp.name)} 的臨時密碼：<span style="font-size:20px;letter-spacing:1px;font-family:ui-monospace,monospace">${esc(U.tmp.pw)}</span></b><br>請用電話或當面告訴對方。對方第一次登入後必須改成自己的密碼。離開本頁後這組密碼不會再顯示。</div>`:''}
- <div class="tw"><table class="stack"><thead><tr><th>姓名</th><th>Email</th><th>身分</th><th>狀態</th><th>最後登入</th><th>操作</th></tr></thead><tbody>
- ${L.map(a=>`<tr><td><b>${esc(a.name)}</b>${a.pending?(()=>{const r=S.roster.find(x=>x.id===a.iid);return r?`<div class="small">${esc([r.prof,r.unit,r.phone].filter(Boolean).join('・'))}</div>`:''})():''}</td><td class="small">${esc(a.email)}</td><td>${RN[a.role]}</td><td>${st(a)}</td><td class="small">${esc(a.last||'—')}</td>
+ ${tabs}<div class="tw"><table class="stack"><thead><tr><th>姓名</th><th>Email</th><th>身分</th><th>狀態</th><th>最後登入</th><th>操作</th></tr></thead><tbody>
+ ${L.length?'':`<tr><td colspan="6" class="small">目前沒有${tab==='adm'?'承辦人員':'教官'}帳號</td></tr>`}${(tab==='ins'?[...L].sort((a,b)=>(b.pending?1:0)-(a.pending?1:0)):L).map(a=>`<tr><td><b>${esc(a.name)}</b>${a.pending?(()=>{const r=S.roster.find(x=>x.id===a.iid);return r?`<div class="small">${esc([r.prof,r.unit,r.phone].filter(Boolean).join('・'))}</div>`:''})():''}</td><td class="small">${esc(a.email)}</td><td>${RN[a.role]}</td><td>${st(a)}</td><td class="small">${esc(a.last||'—')}</td>
   <td>${a.id===m.id?'<span class="small">你自己（右上角可改密碼）</span>':(a.iid&&(S.roster.find(r=>r.id===a.iid)||{}).regTime?`<button class="btn s" data-act="insinfo" data-v="${a.id}">查看資料</button> `:'')+(a.pending?`<button class="btn s ok" data-act="approveacc" data-v="${a.id}:1">核准</button> <button class="btn s no" data-act="approveacc" data-v="${a.id}:0">${U.delAsk===a.id?'再按一次拒絕':'拒絕'}</button>`:`<button class="btn s" data-act="resetpw" data-v="${a.id}">重設密碼</button> <button class="btn s ${a.active?'no':'ok'}" data-act="toggleacc" data-v="${a.id}">${a.active?'停用':'啟用'}</button>`)}</td></tr>`).join('')}</tbody></table></div>
- <form class="card" data-form="newacc"><h2>新增承辦人員帳號</h2><p class="small" style="margin:-4px 0 10px">教官請自行在「教官」專區註冊，再由你在上方核准。</p><div class="form">
+ ${tab==='adm'?`<form class="card" data-form="newacc"><h2>新增承辦人員帳號</h2><div class="form">
   <label>姓名<input name="name" required></label>
 
   <label>Email（登入帳號）<input name="email" type="email" required></label></div>
-  <div class="row" style="margin-top:14px"><button class="btn p" >建立帳號並產生臨時密碼</button><span class="small">建立後畫面會顯示一組臨時密碼</span></div></form>
+  <div class="row" style="margin-top:14px"><button class="btn p" >建立帳號並產生臨時密碼</button><span class="small">建立後畫面會顯示一組臨時密碼</span></div></form>`:'<p class="small">教官請自行在「教官」專區註冊，再由你在這裡核准。</p>'}
  <section class="card"><h3>最近登入紀錄</h3><div class="tw" style="border:0"><table class="stack"><thead><tr><th>時間</th><th>Email</th><th>結果</th><th>說明</th></tr></thead><tbody>
  ${S.authlog.slice(0,12).map(l=>`<tr><td class="small">${esc(l.t)}</td><td class="small">${esc(l.email)}</td><td>${badge(l.ok?'成功':'失敗',l.ok?'ok':'bad')}</td><td class="small">${esc(l.note)}</td></tr>`).join('')||'<tr><td colspan="4" class="mute">尚無紀錄</td></tr>'}</tbody></table></div></section>`}
 };
@@ -1214,13 +1280,21 @@ function renderOv0(){const o=$('#ov');if(!U.ov){o.innerHTML='';return}if(U.ov.t=
   o.innerHTML=`<div class="ov" data-act="closeov"><div class="card" role="dialog" aria-modal="true" aria-label="教官註冊資料"><h2 style="margin-top:0">教官註冊資料｜${esc(ac.name)}</h2><p class="mute" style="margin-top:-6px">${esc(ac.email)}・註冊於 ${esc(r.regTime||'—')}・${ac.pending?'待核准':'已核准'}</p>
   <dl class="info">${row('身分證字號',r.idno)}${row('聯絡電話',r.phone)}${row('出生年月日',r.birth)}${row('最高學歷',[r.school,r.level,r.gradyear?'民國 '+r.gradyear+' 年畢業':''].filter(Boolean).join('・'))}${row('專業證照',(r.lics||[]).join('、')||r.prof)}${row('現職／年資',r.job||r.unit)}${row('參與台災 ACC',r.acc)}${row('報名場次',ss)}</dl>
   <h3 style="margin:16px 0 8px">最高學歷證明</h3><div class="row">${imgs(r.eduImgs)}</div><h3 style="margin:16px 0 8px">專業證照</h3><div class="row">${imgs(r.licImgs)}</div>
-  <div class="row" style="margin-top:16px;justify-content:flex-end">${ac.pending?`<button class="btn ok" data-act="approveacc" data-v="${ac.id}:1">核准帳號</button>`:''}<button class="btn" data-act="closeov" data-x="1">關閉</button></div></div></div>`;return}const a=findApp(U.ov.id);if(!a){U.ov=null;o.innerHTML='';return}const s=sess(a.sid);
+  <div class="row" style="margin-top:16px;justify-content:flex-end">${ac.pending?`<button class="btn ok" data-act="approveacc" data-v="${ac.id}:1">核准帳號</button>`:''}<button class="btn" data-act="closeov" data-x="1">關閉</button></div></div></div>`;return}if(U.ov.t==='tix'){const x=S.assign.find(y=>y.id===U.ov.id);if(!x){U.ov=null;o.innerHTML='';return}const s2=sess(x.sid),r=S.roster.find(y=>y.id===x.iid)||{};
+  o.innerHTML=`<div class="ov" data-act="closeov"><form class="card" data-form="tix" data-v="${x.id}" role="dialog" aria-modal="true" aria-label="寄送車票"><h2 style="margin-top:0">寄送車票｜${esc(r.name||'')} 教官</h2><p class="mute" style="margin-top:-6px">${esc(sname(s2))}・${esc(s2.date)}${x.tixSent?`・上次寄出 ${esc(x.tixSent)}`:''}</p>
+  <div class="note small ${tixDirty(x)?'k-warn':x.tixPub?'k-ok':''}" style="margin-bottom:8px">${!x.tixPub?(tixHas(x)?'目前是<b>草稿</b>，教官看不到。按「寄給教官」後才會寄信並顯示在教官的報名卡上。':'先存成草稿的話教官看不到；按「寄給教官」後才會寄信並顯示在教官的報名卡上。'):tixDirty(x)?`草稿有修改尚未寄出。教官目前看到的是 ${esc(x.tixPub.time||'')} 寄出的版本。`:`教官已收到 ${esc(x.tixPub.time||'')} 寄出的版本。再修改的話會先存成草稿，按「重新寄給教官」才會更新。`}</div>
+  ${x.travel===PT?`<div class="note small">教官填的需求：${LEGS.map(l=>`${l[1]} ${esc(legText(x,l[0])||'—')}`).join('；')}</div>`:`<div class="note small">教官選的交通方式：${esc(x.travel||'未填')}</div>`}
+  <label style="display:flex;flex-direction:column;gap:6px;margin-top:12px;font-weight:600">車票資訊（寄出後會寫在信裡，教官登入也看得到）<textarea name="note" rows="4" style="width:100%;box-sizing:border-box" placeholder="例：去程 高鐵 0803 台北→台中 6車12A；回程 高鐵 0858 台中→台北 7車3B。電子票已附在信中，取票序號 12345678">${esc(x.tixNote||'')}</textarea></label>
+  ${(x.tixFiles||[]).length?`<h3 style="margin:14px 0 6px">已上傳的車票</h3><div class="tixs">${tixList(x.tixFiles,true)}</div><p class="small" style="margin:4px 0 0">取消勾選「保留」再儲存，就會移除該檔案。</p>`:''}
+  <h3 style="margin:14px 0 6px">上傳車票檔案</h3><input type="file" data-tix multiple accept="image/*,application/pdf"><p class="small" style="margin:4px 0">可上傳電子票截圖或 PDF（每個 PDF 5MB 以內），寄信時會一起附上。</p><div id="tixnew">${tixNewHTML()}</div>
+  <div class="row" style="margin-top:16px;justify-content:flex-end"><button class="btn" data-act="closeov" data-x="1" type="button">關閉</button><button class="btn" data-send="0">存成草稿</button><button class="btn p" data-send="1">${x.tixPub?'重新寄給教官':'寄給教官'}</button></div></form></div>`;hydrate(o);return}
+ const a=findApp(U.ov.id);if(!a){U.ov=null;o.innerHTML='';return}const s=sess(a.sid);
  if(U.ov.t==='lic'){const ai=a.licAI,[l,k]=ai?(AIV[ai.verdict]||AIV.review):['尚未經 AI 檢查','mute'];
   o.innerHTML=`<div class="ov" data-act="closeov"><div class="card" role="dialog" aria-modal="true" aria-label="證照照片"><h2 style="margin-top:0">證照審核｜${esc(a.name)}</h2><p class="mute" style="margin-top:-6px">${esc(a.role)}・${esc(a.unit||'')}・報名編號 ${esc(a.id)}</p>
   <div class="lic" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)">${a.licImg?`<div>${imgTag(a.licImg,a.name+' 上傳的證照照片','class="lic-img"')}${driveLink(a.licImg)}</div>`:`<canvas class="lic-img" id="licdemo" width="900" height="600"></canvas>`}
   <div class="ai k-${k}"><div class="ai-h">${esc(l)}</div>${ai?`<div>${ai.kind?'證照種類：'+esc(ai.kind)+'<br>':''}${ai.holder?'證照姓名：'+esc(ai.holder)+(ai.nameMatch===false?'（與報名姓名不同）':ai.nameMatch?'（相符）':'')+'<br>':''}${ai.expiry?'有效期限：'+esc(ai.expiry):''}</div>${ai.reasons.length?`<ul>${ai.reasons.map(r=>`<li>${esc(r)}</li>`).join('')}</ul>`:''}`:'<div>請人工核對照片。</div>'}
   <div class="small" style="margin-top:8px;color:inherit">${a.revBy==='AI'?'AI 判定有把握，已自動通過；如有疑慮可改判。':'AI 判讀僅供參考，以承辦人員核對為準。'}${a.licImg?'':'（示範資料，沒有真實照片）'}</div></div></div>
-  <div class="row" style="margin-top:14px;justify-content:flex-end">${s.confirmed?'':`<button class="btn ok" data-act="rev" data-v="${a.id}:pass">資格通過</button><button class="btn no" data-act="rev" data-v="${a.id}:fail">資格不符</button>`}<button class="btn" data-act="closeov" data-x="1">關閉</button></div></div></div>`;
+  <div class="row" style="margin-top:14px;justify-content:flex-end">${a.notice?'':`<button class="btn ok" data-act="rev" data-v="${a.id}:pass">資格通過</button><button class="btn no" data-act="rev" data-v="${a.id}:fail">資格不符</button>`}<button class="btn" data-act="closeov" data-x="1">關閉</button></div></div></div>`;
   if(!a.licImg)drawLicDemo(a);return}
  o.innerHTML=`<div class="ov" data-act="closeov"><div class="card" role="dialog" aria-modal="true" aria-label="${U.ov.t==='qr'?'報到 QR':'訓練證明'}">${U.ov.t==='qr'
  ?`<h2>報到 QR｜${esc(a.name)}</h2><p class="mute" style="margin-top:0">${esc(sname(s))}・${esc(s.date)}</p><div class="qrbox" style="border-color:var(--ink)"><img alt="報到 QR" src="${qrImg('YS3:'+a.code,8)}" style="width:240px;height:240px"><div>報到代碼<br><b style="font-size:26px;letter-spacing:3px;color:var(--redink)">${esc(a.code)}</b><p class="small">請把螢幕亮度調高，交給承辦人員掃描。</p></div></div>`
@@ -1313,9 +1387,12 @@ const ACT={
   try{let blob;if(v==='png')blob=await new Promise(r=>c.toBlob(r,'image/png'));else{await needPdf();const p=new jspdf.jsPDF({orientation:'landscape',unit:'mm',format:'a4'});p.addImage(c.toDataURL('image/jpeg',.92),'JPEG',0,0,297,210);blob=p.output('blob')}
   await d.save({filename:fn,data:blob});toast('已下載 '+fn)}catch(e){toast('下載未完成')}},
  live(){liveStart()},
+ acctab(v){U.accTab=v;U.delAsk=null;render()},
  revedit(v){U.revEdit=v||null;render()},
  async rev(v){const [id,r]=v.split(':');U.revEdit=null;await act('rev',{id,r});if(U.ov&&U.ov.t==='lic')renderOv()},
- confirm(v){act('confirm',{sid:v},x=>`名單已鎖定，寄出 ${x.n} 封通知`)},
+ confirm(v){act('confirm',{sid:v},x=>`已寄出 ${x.n} 封審核結果通知`)},
+ wdask(v){U.wdAsk=v;render()},wdno(){U.wdAsk=null;render()},
+ wd(v){U.wdAsk=null;act('withdraw',{id:v},x=>x.promoted.length?`已取消，並遞補：${x.promoted.join('、')}（已寄遞補通知）`:'已代為取消')},
  withdraw(v){act('withdraw',{id:v},x=>x.promoted.length?`已遞補：${x.promoted.join('、')}（只通知遞補者）`:'已標記放棄，無備取可遞補')},
  close(v){act('close',{sid:v},'已截止報名，進入審查')},
  go(v){const [r,id]=v.split(':');if(r==='review')U.rsid=id;if(r==='checkin')U.csid=id;if(r==='instructors')U.isid=id;location.hash=r},
@@ -1332,6 +1409,9 @@ const ACT={
  sessdel(v){if(ask('sdelAsk',v))return;act('sessdel',{id:v},x=>'已刪除草稿：'+x.batch);if(U.editSid===v)U.editSid=null},
  needcancel(v){if(ask('needAsk',v))return;act('needcancel',{id:v},'已撤回變更申請，維持原本的安排')},
  inscancel(v){if(ask('cancelAsk',v))return;act('inscancel',{id:v},'已取消報名')},
+ tix(v){U.ov={t:'tix',id:v};U.tixUp=[];renderOv()},
+ tixdel(v){U.tixUp.splice(+v,1);$('#tixnew').innerHTML=tixNewHTML()},
+ async tixopen(v,b){const u=b.dataset.u,d=await fileData(u);if(!d)return;try{const bl=await (await fetch(d)).blob(),h=URL.createObjectURL(bl),a=document.createElement('a');a.href=h;a.target='_blank';a.rel='noopener';if(!/^(image|application\/pdf)/.test(bl.type))a.download=b.dataset.n;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(h),60000)}catch(e){toast('檔案無法開啟')}},
  insdecide(v){const [id,st]=v.split(':');act('insdecide',{id,st:+st},x=>x.st===2?`已錄取 ${x.name}，通知信已寄出`:`已通知 ${x.name} 未錄取`)},
  mode(v,b,e){e.preventDefault();U.mode=v;U.last=null;render()},
  async sim(){const c=$('[data-chg=simpick]')?.value;if(c){await checkCode(c,'QR');render()}},
@@ -1345,7 +1425,7 @@ const ACT={
 /* 站內連結一律在本頁切換（正式版在 Google 的框架裡執行） */
 document.addEventListener('click',e=>{const a=e.target.closest('a[href^="#"]');if(a&&!a.closest('[data-act]')&&!e.defaultPrevented&&!e.metaKey&&!e.ctrlKey){e.preventDefault();const h=a.getAttribute('href');if(location.hash!==h)location.hash=h;else render()}});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b&&ACT[b.dataset.act])ACT[b.dataset.act](b.dataset.v,b,e)});
-document.addEventListener('change',e=>{const t=e.target;if(t.dataset.chg&&t.dataset.chg!=='simpick'){U[t.dataset.chg]=t.value;U.last=null;render()}if(t.dataset.scan!==undefined&&t.files[0])scanFile(t.files[0]);if(t.dataset.lic!==undefined&&t.files[0])licFile(t.files[0]);if(t.dataset.up&&t.files.length){upFiles(t.dataset.up,t.files);t.value=''}if(t.name==='licother'&&t.value)t.form.querySelector('[data-other]').checked=true;if(t.dataset.travel!==undefined||t.dataset.rail!==undefined||t.dataset.stn!==undefined)syncNeeds(t.form)});
+document.addEventListener('change',e=>{const t=e.target;if(t.dataset.chg&&t.dataset.chg!=='simpick'){U[t.dataset.chg]=t.value;U.last=null;render()}if(t.dataset.scan!==undefined&&t.files[0])scanFile(t.files[0]);if(t.dataset.lic!==undefined&&t.files[0])licFile(t.files[0]);if(t.dataset.up&&t.files.length){upFiles(t.dataset.up,t.files);t.value=''}if(t.dataset.tix!==undefined&&t.files.length){tixAdd(t.files);t.value=''}if(t.name==='licother'&&t.value)t.form.querySelector('[data-other]').checked=true;if(t.dataset.travel!==undefined||t.dataset.rail!==undefined||t.dataset.stn!==undefined)syncNeeds(t.form)});
 document.addEventListener('input',e=>{if(e.target.dataset.inp==='q'){U.q=e.target.value;$('#matches').innerHTML=matches()}});
 document.addEventListener('submit',async e=>{const f=e.target,k=f.dataset.form;if(!k)return;e.preventDefault();const d=Object.fromEntries(new FormData(f));for(const k of Object.keys(d))if(/(From|To)$/.test(k)&&d[k]===OTHER)d[k]=d[k+'O']||'';
  if(k==='login'){doLogin(f.dataset.v,d.email,d.pw);return}
@@ -1359,6 +1439,8 @@ document.addEventListener('submit',async e=>{const f=e.target,k=f.dataset.form;i
   if(!r.ok){toast(r.err);return}
   U.lic=null;U.done=r.res.id;U.applySid=null;U.email=r.res.email;U.tail=r.res.tail;U.looked=true;U.lookList=null;render();window.scrollTo({top:0});return}
  if(k==='lookup'){U.email=d.email;U.tail=d.tail;U.looked=true;U.lookList=null;U.cancelAsk=null;const r=await call('lookup',{email:d.email,tail:d.tail});if(r.skip)return;U.lookList=r.ok?r.res.apps:[];if(!r.ok)toast(r.err);render();return}
+ if(k==='tix'){const send=e.submitter?.dataset.send==='1',keep=new FormData(f).getAll('keep');
+  const r=await act('tix',{id:f.dataset.v,note:d.note||'',keep,files:(U.tixUp||[]).map(x=>x.data),send},x=>x.sent?`車票已寄給 ${x.name} 教官`:'已存成草稿，教官還看不到');if(r.ok){U.tixUp=[];U.ov=null;renderOv()}return}
  if(k==='need'){act('need',{...d,id:f.dataset.v},x=>x.pending?'已送出變更申請，承辦人員核准後生效':x.withdrawn?'內容和原本相同，已撤回變更申請':x.same?'內容沒有變更':'已更新需求');return}
  if(k==='insapply'){const r=await act('insapply',{sid:U.insSid,...d},'已送出報名，等待承辦人員審核');if(r.ok){U.insSid=null;render();window.scrollTo({top:0})}return}
  if(k==='insreg'){const fd=new FormData(f),em=d.email.trim(),idno=(d.idno||'').trim().toUpperCase(),lics=fd.getAll('lic').map(x=>x==='其他'?'其他：'+(d.licother||'').trim():x),ss=fd.getAll('sess'),up=U.regUp||{edu:[],lic:[]};
@@ -1371,7 +1453,6 @@ document.addEventListener('submit',async e=>{const f=e.target,k=f.dataset.form;i
   if(!lics.length)return bad('請勾選至少一項專業證照','[name=lic]');
   if(lics.includes('其他：'))return bad('勾選「其他」請填寫證照名稱','[name=licother]');
   if(!up.lic.length)return bad('請上傳專業證照圖檔','#up-lic');
-  if(f.querySelector('[name=sess]')&&!ss.length)return bad('請勾選至少一個報名場次','[name=sess]');
   if(pwRule(d.pw))return bad(pwRule(d.pw),'[name=pw]');
   if(d.pw!==d.pw2)return bad('兩次輸入的密碼不一樣','[name=pw2]');
   const r=await call('insreg',{...d,email:em,idno,lics,sess:ss,eduImgs:up.edu,licImgs:up.lic},{msg:'送出註冊資料與檔案中…'});if(r.skip)return;
