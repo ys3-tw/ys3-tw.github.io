@@ -66,6 +66,9 @@ select{width:100%;padding:10px;border-radius:10px;border:0;background:#fff;color
 .log .k{font-weight:800}
 .log .ok .k{color:#4ADE80}.log .bad .k{color:#FCA5A5}
 .small{font-size:13px;color:var(--mute)}
+.sync{font-size:13px;border-radius:999px;padding:2px 10px;background:#0A1F4A;color:#C7D2FE;white-space:nowrap}
+.sync.wait{background:#78350F;color:#FDE68A}.sync.off{background:#7F1D1D;color:#FECACA}
+.pick{display:flex;flex-direction:column;gap:6px}.pick button{text-align:left;font-weight:600}
 </style>
 </head>
 <body>
@@ -87,7 +90,7 @@ select{width:100%;padding:10px;border-radius:10px;border:0;background:#fff;color
   <div class="top">
     <div class="row"><div class="grow"><select id="sess" aria-label="場次"></select></div><button class="btn s" id="refresh" type="button" aria-label="重新整理人數">↻</button></div>
     <div class="seg" role="group" aria-label="模式"><button type="button" data-m="in">簽到</button><button type="button" data-m="out">簽退</button></div>
-    <div class="stat" id="stat"></div>
+    <div class="row"><div class="stat grow" id="stat"></div><span class="sync" id="sync" role="status"></span></div>
   </div>
   <div class="cam">
     <video id="v" playsinline muted autoplay></video>
@@ -113,30 +116,42 @@ const $=s=>document.querySelector(s);
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ls={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:v}catch(e){return d}},set(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}}};
 let TOKEN=ls.get('ys3s-token',''),ME=null,SESS=[],SID=ls.get('ys3s-sid',''),MODE=ls.get('ys3s-mode','in'),LOG=[];
+/* 離線模式：名單（ROS）先存在手機上，掃描當下就判斷；簽到退先放進待上傳佇列（Q），背景慢慢傳 */
+const jget=(k,d)=>{try{return JSON.parse(ls.get(k,''))||d}catch(e){return d}};
+let ROS=jget('ys3s-ros',{}),Q=jget('ys3s-q',[]),SYNCING=false,NET=true;
+const saveQ=()=>ls.set('ys3s-q',JSON.stringify(Q)),saveR=()=>ls.set('ys3s-ros',JSON.stringify(ROS));
+const hhmm=()=>new Date().toTimeString().slice(0,5);
 
 async function api(name,p){
   try{
     const r=await fetch(API,{method:'POST',body:JSON.stringify({token:TOKEN,name,p:p||{}})});
     const j=await r.json();
     if(typeof j.token==='string'){TOKEN=j.token;ls.set('ys3s-token',TOKEN||null)}
-    ME=j.me||null;if(j.sessions)SESS=j.sessions;
+    ME=j.me||null;if(j.sessions)SESS=j.sessions;if(j.roster)setRoster(j.roster);NET=true;
     return j;
-  }catch(e){return{ok:false,err:'連線失敗，請確認網路後再試',net:true}}
+  }catch(e){NET=false;drawSync();return{ok:false,err:'連線失敗，請確認網路後再試',net:true}}
 }
 
 /* ---------- 畫面切換 ---------- */
 function showLogin(msg){stopCam();$('#main').hidden=true;$('#login').hidden=false;$('#email').value=ls.get('ys3s-email','');
   const e=$('#lerr');e.hidden=!msg;e.textContent=msg||''}
-function showMain(){$('#login').hidden=true;$('#main').hidden=false;drawTop();startCam()}
+function showMain(){$('#login').hidden=true;$('#main').hidden=false;drawTop();drawSync();startCam();loadRoster(SID);syncSoon(500)}
 function drawTop(){
   const live=SESS.filter(s=>s.status!=='done'),list=live.length?live:SESS;
   if(!list.find(s=>s.id===SID))SID=(list[0]||{}).id||'';
   $('#sess').innerHTML=list.length?list.map(s=>`<option value="${esc(s.id)}"${s.id===SID?' selected':''}>${esc(s.name)}</option>`).join(''):'<option value="">沒有已鎖定名單的場次</option>';
   document.querySelectorAll('.seg button').forEach(b=>{b.className=(b.dataset.m===MODE?'on ':'')+b.dataset.m});
   $('#frame').style.setProperty('--c',MODE==='in'?'var(--in)':'var(--out)');
-  const s=SESS.find(x=>x.id===SID);
+  const s=stats(SID);
   $('#stat').innerHTML=s?`<span>應到 <b>${s.n}</b></span><span>已簽到 <b>${s.nIn}</b></span><span>已簽退 <b>${s.nOut}</b></span><span>未到 <b>${s.n-s.nIn}</b></span>`:'';
 }
+function stats(sid){const R=ROS[sid];if(!R)return SESS.find(x=>x.id===sid);return{n:R.list.length,nIn:R.list.filter(e=>e.i).length,nOut:R.list.filter(e=>e.o).length}}
+function drawSync(){const el=$('#sync');if(!el)return;const n=Q.length;
+  el.className='sync'+(n?(NET?' wait':' off'):'');
+  el.textContent=n?(NET?`⇡ 待上傳 ${n} 筆`:`離線・待上傳 ${n} 筆`):ROS[SID]?'✓ 已全部上傳':'名單下載中…'}
+/* 伺服器的名單＋這支手機還沒上傳的紀錄 */
+function setRoster(r){if(!r||!r.sid)return;Q.filter(q=>q.sid===r.sid).forEach(q=>{const e=r.list.find(x=>x.c===q.code);if(e&&!e[q.mode==='in'?'i':'o'])e[q.mode==='in'?'i':'o']=q.at});ROS[r.sid]=r;saveR()}
+async function loadRoster(sid){if(!sid)return;const j=await api('roster',{sid});if(j.authLost){showLogin('登入已逾時，請重新登入');return}drawTop();drawSync()}
 function result(ok,name,msg){const r=$('#res');r.className='res'+(ok===true?' ok':ok===false?' bad':'');
   r.innerHTML=`<b>${ok===true?'✓ ':ok===false?'! ':''}${esc(name)}</b><span>${esc(msg||'')}</span>`}
 
@@ -149,17 +164,42 @@ function beep(ok){try{navigator.vibrate&&navigator.vibrate(ok?120:[80,60,80])}ca
 /* ---------- 簽到退 ---------- */
 let BUSY=false;
 function codeOf(t){t=String(t||'').trim();if(/^YS3:/i.test(t))return t.slice(4).trim();const m=t.match(/[?&]ci=([A-Za-z0-9-]+)/);return m?m[1]:null}
-async function check(code,by){
+function logIt(ok,name,msg,t){LOG.unshift({t:t||hhmm(),ok,name,msg});LOG=LOG.slice(0,100)}
+async function check(code,by,reason){
   if(!SID){result(false,'請先選場次','');return}
+  const R=ROS[SID];code=String(code||'').trim().toUpperCase();
+  const e=R&&R.list.find(x=>x.c===code);
+  if(e){const k=MODE==='in'?'i':'o',lab=MODE==='in'?'簽到':'簽退';let ok=false,msg;
+    if(e[k])msg=`已${lab}（${e[k]}），不重複記錄`;
+    else if(MODE==='out'&&!e.i)msg='尚未簽到，無法簽退';
+    else{ok=true;e[k]=hhmm();msg=`${lab}成功 ${e[k]}${by==='人工'?'（人工）':''}・${e.u}`;
+      Q.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),sid:SID,code,mode:MODE,at:e[k],by:by||'QR',reason:reason||''});saveQ();saveR()}
+    result(ok,e.n,msg);beep(ok);logIt(ok,e.n,msg);drawTop();drawSync();if(ok)syncSoon();return}
+  if(R&&!NET){result(false,'不在本場次名單',`代碼 ${code}。可能是其他場次的學員，或剛遞補錄取（連上網路後再掃一次）`);beep(false);logIt(false,code,'不在名單（離線）');return}
   BUSY=true;result(null,'記錄中…','');
   const j=await api('checkin',{code,mode:MODE,sid:SID,by:by||'QR'});
   BUSY=false;
   if(j.authLost){showLogin('登入已逾時，請重新登入');return}
   const L=j.ok&&j.res?j.res:{ok:false,name:'沒有完成',msg:j.err||'請再試一次'};
   result(!!L.ok,L.name,L.msg);beep(!!L.ok);
-  LOG.unshift({t:new Date().toTimeString().slice(0,5),ok:!!L.ok,name:L.name,msg:L.msg});LOG=LOG.slice(0,50);
-  drawTop();
+  logIt(!!L.ok,L.name,L.msg);
+  if(!R||L.ok)loadRoster(SID);drawTop();
 }
+
+/* ---------- 背景上傳 ---------- */
+let SYNC_T=null;
+function syncSoon(ms){clearTimeout(SYNC_T);SYNC_T=setTimeout(syncNow,ms==null?300:ms)}
+async function syncNow(){
+  if(SYNCING||!TOKEN)return;
+  if(!Q.length){if(SID&&Date.now()-((ROS[SID]||{}).t||0)>60000&&!BUSY)await loadRoster(SID);syncSoon(15000);return}
+  SYNCING=true;const batch=Q.slice(0,40),sid=batch[0].sid,items=batch.filter(q=>q.sid===sid);
+  const j=await api('sync',{sid,items});SYNCING=false;
+  if(j.authLost){showLogin(`登入已逾時，請重新登入（還有 ${Q.length} 筆會在登入後自動上傳）`);return}
+  if(j.ok&&j.results){const got={};j.results.forEach(r=>{got[r.id]=1;if(!r.ok&&!r.dup)logIt(false,r.name||'上傳時被退回',r.msg||'')});
+    Q=Q.filter(q=>!got[q.id]);saveQ();if(j.roster)setRoster(j.roster);drawTop();drawSync();syncSoon(Q.length?200:15000)}
+  else{drawSync();syncSoon(NET?5000:8000)}}
+window.addEventListener('online',()=>{NET=true;drawSync();syncSoon(0)});
+window.addEventListener('offline',()=>{NET=false;drawSync()});
 
 /* ---------- 相機 ---------- */
 let CAM=null;
@@ -202,16 +242,20 @@ async function scanPhoto(f){let txt=null;
 function sheet(html){$('#sheetin').innerHTML=html;$('#sheet').hidden=false}
 function closeSheet(){$('#sheet').hidden=true;$('#sheetin').innerHTML=''}
 $('#sheet').addEventListener('click',e=>{if(e.target.id==='sheet'||e.target.dataset.close)closeSheet()});
-$('#manual').onclick=()=>{unlockSound();sheet(`<h2>輸入報到代碼</h2><p class="small" style="margin:0">代碼在學員的錄取信或「錄取查詢」頁 QR 旁邊。學員沒帶手機時，請到正式網站「QR 簽到退 → 人工報到」用姓名或手機末 4 碼查詢。</p>
-  <form id="mf" class="row"><input id="mc" class="grow" autocomplete="off" autocapitalize="characters" placeholder="例：K7Q2XM" required><button class="btn p">${MODE==='in'?'簽到':'簽退'}</button></form><button class="btn" type="button" data-close="1">取消</button>`);
-  const f=$('#mf');setTimeout(()=>$('#mc').focus(),50);f.onsubmit=async e=>{e.preventDefault();const c=$('#mc').value.trim().toUpperCase();closeSheet();if(c)await check(c,'QR')}};
-$('#logbtn').onclick=()=>sheet(`<h2>這支手機的掃描紀錄</h2>${LOG.length?`<ul class="log">${LOG.map(l=>`<li class="${l.ok?'ok':'bad'}"><span class="t">${esc(l.t)}</span><span class="k">${l.ok?'✓':'!'} ${esc(l.name)}</span><span class="small">${esc(l.msg)}</span></li>`).join('')}</ul>`:'<p class="small">還沒有掃描紀錄。</p>'}<p class="small" style="margin:0">完整名單與人工報到紀錄在正式網站「QR 簽到退」。</p><button class="btn" type="button" data-close="1">關閉</button>`);
-$('#out').onclick=async()=>{await api('logout');TOKEN='';ls.set('ys3s-token',null);showLogin('已登出')};
+$('#manual').onclick=()=>{unlockSound();sheet(`<h2>輸入代碼或查姓名</h2><p class="small" style="margin:0">可輸入報到代碼（錄取信或「錄取查詢」頁 QR 旁邊），學員沒帶手機時也可以輸入姓名或手機末 4 碼，從名單裡點選（記為人工報到）。沒有網路也能用。</p>
+  <form id="mf" class="row"><input id="mc" class="grow" autocomplete="off" placeholder="代碼、姓名或手機末 4 碼" required><button class="btn p">${MODE==='in'?'簽到':'簽退'}</button></form><div class="pick" id="pick"></div><button class="btn" type="button" data-close="1">取消</button>`);
+  const f=$('#mf');setTimeout(()=>$('#mc')?.focus(),50);f.onsubmit=async e=>{e.preventDefault();const v=$('#mc').value.trim(),c=v.toUpperCase(),R=ROS[SID];
+    if(!v)return;if(!R||R.list.some(x=>x.c===c)||!/[^\x00-\x7F]|^\d{4}$/.test(v)){closeSheet();await check(c,'QR');return}
+    const hit=R.list.filter(x=>x.n.includes(v)||x.tl===v);
+    $('#pick').innerHTML=hit.length?hit.map(x=>`<button type="button" class="btn" data-pick="${esc(x.c)}">${esc(x.n)}<span class="small">　${esc(x.u)}・手機末 ${esc(x.tl||'—')}${x.i?'・已簽到 '+esc(x.i):''}${x.o?'・已簽退 '+esc(x.o):''}</span></button>`).join(''):'<p class="small" style="margin:0">本場次名單裡找不到，請確認姓名或手機末 4 碼。</p>'};
+  $('#pick').onclick=async e=>{const b=e.target.closest('[data-pick]');if(!b)return;closeSheet();await check(b.dataset.pick,'人工','掃描頁姓名／手機查詢')}};
+$('#logbtn').onclick=()=>sheet(`<h2>這支手機的掃描紀錄</h2>${LOG.length?`<ul class="log">${LOG.map(l=>`<li class="${l.ok?'ok':'bad'}"><span class="t">${esc(l.t)}</span><span class="k">${l.ok?'✓':'!'} ${esc(l.name)}</span><span class="small">${esc(l.msg)}</span></li>`).join('')}</ul>`:'<p class="small">還沒有掃描紀錄。</p>'}<p class="small" style="margin:0">${Q.length?`還有 ${Q.length} 筆在這支手機等待上傳，連上網路會自動傳。`:'所有紀錄都已上傳。'}完整名單在正式網站「QR 簽到退」。</p><button class="btn" type="button" data-close="1">關閉</button>`);
+$('#out').onclick=async()=>{if(Q.length){result(false,`還有 ${Q.length} 筆沒上傳`,'請連上網路等「已全部上傳」後再登出，不然這些紀錄會留在手機上');syncSoon(0);return}await api('logout');TOKEN='';ls.set('ys3s-token',null);showLogin('已登出')};
 $('#photo').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f){stopCam();scanPhoto(f)}};
 $('#camon').onclick=()=>{unlockSound();startCam()};
-$('#sess').onchange=e=>{SID=e.target.value;ls.set('ys3s-sid',SID);drawTop();result(null,'已切換場次','')};
+$('#sess').onchange=e=>{SID=e.target.value;ls.set('ys3s-sid',SID);drawTop();drawSync();result(null,'已切換場次','');loadRoster(SID)};
 document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{unlockSound();MODE=b.dataset.m;ls.set('ys3s-mode',MODE);drawTop();result(null,(MODE==='in'?'簽到':'簽退')+'模式','對準 QR 會自動記錄')});
-$('#refresh').onclick=async()=>{const j=await api('boot');if(!ME)showLogin(j.err||'請重新登入');else{drawTop();result(null,'人數已更新','')}};
+$('#refresh').onclick=async()=>{const j=await api('roster',{sid:SID});if(j.authLost||(!ME&&!j.net))showLogin(j.err||'請重新登入');else{drawTop();drawSync();syncSoon(0);result(null,j.net?'目前離線':'名單已更新',j.net?'可以繼續掃，連上網路後會自動上傳':'')}};
 document.addEventListener('click',unlockSound,{once:true});
 
 /* ---------- 登入 ---------- */
@@ -228,7 +272,9 @@ $('#login').onsubmit=async e=>{e.preventDefault();unlockSound();const b=$('#lbtn
   if(!TOKEN){showLogin();return}
   $('#main').hidden=false;result(null,'連線中…','');
   const j=await api('boot');
-  if(ME&&ME.role==='adm'&&!ME.must)showMain();else showLogin(j.net?j.err:'');
+  if(ME&&ME.role==='adm'&&!ME.must)showMain();
+  else if(j.net&&ROS[SID]){ME={name:'',role:'adm'};showMain();result(null,'目前離線','用手機上的名單繼續掃，連上網路後會自動上傳')}
+  else showLogin(j.net?j.err:'');
 })();
 </script>
 </body>
