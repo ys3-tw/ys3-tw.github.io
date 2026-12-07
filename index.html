@@ -7,6 +7,13 @@
 <link rel="icon" href="scan/icon-192.png">
 <link rel="apple-touch-icon" href="scan/apple-touch-icon.png">
 <meta name="theme-color" content="#0B2E6F">
+<meta name="description" content="援手3.0 培訓課程線上報名、錄取查詢與訓練證明下載；教官註冊與場次報名。">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="援手3.0 培訓平台">
+<meta property="og:title" content="援手3.0 培訓平台">
+<meta property="og:description" content="援手3.0 培訓課程線上報名、錄取查詢與訓練證明下載；教官註冊與場次報名。">
+<meta property="og:url" content="https://ys3-tw.github.io/">
+<meta property="og:image" content="https://ys3-tw.github.io/scan/icon-512.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Noto+Serif+TC:wght@700&display=swap">
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
@@ -453,7 +460,7 @@ function mailHTML(m, DB, qr, siteUrl) {
       '<div style="font-size:14px;color:#4B5563">報到時請攜帶執業執照或專業資格證照正本，以及身分證明文件。需完成簽到、簽退並通過評核，才能下載訓練證明。無法出席請盡早到「錄取查詢」取消報名，名額將遞補給候補學員。</div>';
   }
   else if (k === 'wait' && a) body = '<div>' + nm + ' 您好：<br>感謝報名。您目前為<b>' + escH(a.notice) + '</b>，如有錄取者放棄將依序遞補並另行通知。</div>' + info;
-  else if (k === 'received' && a) body = '<div>' + nm + ' 您好：<br>已收到您的報名（編號 ' + escH(a.id) + '），目前<b>待審查</b>。審查期間不另行通知，名單確認後將統一寄出結果。</div>' + info;
+  else if (k === 'received' && a) body = '<div>' + nm + ' 您好：<br>已收到您的報名（編號 ' + escH(a.id) + '），目前<b>待審查</b>。審查完成後會再寄 Email 通知您結果。</div>' + info;
   else if (k === 'cancel' && a) body = '<div>' + nm + ' 您好：<br>已為您取消 ' + escH(sname(s)) + ' 的報名（編號 ' + escH(a.id) + '）。歡迎報名其他場次。</div>' + info;
   else if (k === 'brief') body = '<div>' + nm + ' 教官您好：<br>感謝支援本場次，以下為行前資訊。</div>' + info + '<div style="font-size:14px">住宿、接駁時間地點與講義連結，將由承辦人員另行提供。</div>';
   else if (k === 'insacc') body = '<div>' + nm + ' 教官您好：<br>您的援手 3.0 教官帳號<b>已核准</b>。現在可以登入' + site + '的「教官」專區，報名您可以支援的場次。</div>';
@@ -803,12 +810,19 @@ function cloudApi(name,p){if(!IN_GAS)return post_({fn:'api',token:TOKEN,name,p:p
  .withFailureHandler(e=>res({ok:false,err:'連線失敗，請確認網路後再試一次'+(e&&e.message?'（'+e.message+'）':'')}))
  .api(TOKEN,name,p||{})})}
 function busy(on,msg){const b=$('#busy');if(!b)return;clearTimeout(b._t);if(!on){b.hidden=true;return}$('#busyt').textContent=msg||'處理中…';b._t=setTimeout(()=>b.hidden=false,CLOUD?200:600)}
+let LASTV=0,SEQ=0,DONE=0;
+/* 承辦人員開著網頁一整天：切換頁面或回到分頁時，超過 20 秒沒更新就在背景抓最新資料（正在輸入時不重畫，避免打到一半被清掉） */
+function freshen(){if(!CLOUD||!S.me||Date.now()-LASTV<20000)return;LASTV=Date.now();
+ call('boot',{},{bg:true,quiet:true}).then(()=>{const a=document.activeElement;if(a&&a.closest&&a.closest('#app form')&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))return;if(!U.ov)render()})}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)freshen()});
 async function call(name,p,o={}){
  if(!o.bg){if(BUSY){toast('上一個動作還在處理，請稍候');return{ok:false,err:'',skip:true}}BUSY++;busy(true,o.msg)}
  try{
-  const r=CLOUD?await cloudApi(name,p||{}):demoApi(name,p||{});
+  const seq=++SEQ,r=CLOUD?await cloudApi(name,p||{}):demoApi(name,p||{});
+  /* 網路慢時，較早送出的請求（例如開頁時的背景載入）可能比登入晚回來：只採用比目前畫面新的回應，避免登入後又被舊資料蓋回登入頁 */
+  if(seq<DONE)return r;DONE=seq;
   if(CLOUD&&typeof r.token==='string'){TOKEN=r.token;try{TOKEN?localStorage.setItem(TOKKEY,TOKEN):localStorage.removeItem(TOKKEY)}catch(e){}}
-  if(r.view)S=r.view;
+  if(r.view){S=r.view;LASTV=Date.now()}
   EXP=S.me?Date.now()+TTL_MS:0;
   if(r.authLost&&!o.quiet&&name!=='login'){U.ov=null;setTimeout(()=>toast('登入已逾時，請重新登入'),0)}
   return r;
@@ -1071,6 +1085,7 @@ async function licAI(){const L=U.lic;if(!L)return;
   else if(['not_granted','sampling_disabled','images_unavailable','not_declared','capability_disabled','capability_removed','session_expired'].includes(c)){aiOff=c!=='session_expired';L.st='manual'}
   else{L.st='err';L.retry=c!=='rate_limited';L.msg=c==='rate_limited'?'AI 使用量暫時達到上限，請稍後再試；也可以直接送出，由承辦人員人工審核。':c==='image_rejected'?'這張圖片 AI 無法讀取，請換一張 JPG 或 PNG 照片。':c==='refused'?'AI 無法判讀這張圖片，送出後將由承辦人員人工審核。':'連線或判讀出了點問題，請按「重新檢查」；也可以直接送出，由承辦人員人工審核。'}}
  finally{if(licCtl===my)licCtl=null}renderLic()}
+const NOSESS='<section class="card"><h2 style="margin-top:0">還沒有場次</h2><p class="mute" style="margin:0">請先到「場次管理」開設並公告場次。</p></section>';
 const VIEWS={
 news(){return `<form class="card" data-form="news"><h2>發布公告</h2><div class="form">
  <label>標籤<select name="tag">${Object.keys(TONE).map(t=>`<option>${t}</option>`).join('')}</select></label>
@@ -1094,8 +1109,8 @@ portal(){
  <p class="small" style="margin:0">課程聯絡：${ORG} ${CONTACT}</p>`},
 home(){const up=S.sessions.filter(s=>s.status!=='done'),past=S.sessions.filter(s=>s.status==='done');const ann=S.sessions.filter(s=>s.confirmed&&s.status!=='done');
  const ap=U.applySid&&sess(U.applySid),opt=(a,v)=>a.map(x=>`<option ${x===v?'selected':''}>${x}</option>`).join('');
- return `<section class="card"><h1>訓練場次報名</h1><p class="mute" style="margin:0 0 12px">免費參加，依報名先後順序錄取。送出後會收到收件確認信，那只代表資料已送出；錄取結果以名單確認後寄出的「錄取通知」為準，信內附個人報到 QR。</p>
- <div class="steps"><span>1 線上報名</span><span>2 資格審查</span><span>3 名單確認・統一通知</span><span>4 上課出示 QR 報到</span><span>5 下載訓練證明</span></div></section>
+ return `<section class="card"><h1>訓練場次報名</h1><p class="mute" style="margin:0 0 12px">免費參加，依報名先後順序錄取。送出後會收到收件確認信，那只代表資料已送出；錄取結果以審查完成後寄出的「錄取通知」為準，信內附個人報到 QR。</p>
+ <div class="steps"><span>1 線上報名</span><span>2 資格審查</span><span>3 審查後寄出結果</span><span>4 上課出示 QR 報到</span><span>5 下載訓練證明</span></div></section>
  ${ann.length?`<div class="note k-info"><b>公告</b>　${ann.map(s=>esc(sname(s))+' 錄取名單已公布，請至 <a href="#lookup">錄取查詢</a>').join('<br>')}</div>`:''}
  ${INFO}
  <details class="card"><summary><b>當日課程流程</b>　07:30 報到至 17:30，含兩段分組輪站與大量傷患情境演練</summary>${agendaHTML(true)}</details>
@@ -1130,7 +1145,7 @@ home(){const up=S.sessions.filter(s=>s.status!=='done'),past=S.sessions.filter(s
   ${PRIV}
   <label class="chk" style="margin-top:12px"><input type="checkbox" name="ok" required>我已閱讀課程說明與個人資料蒐集說明，同意遵守本活動規定</label>
   <div class="row" style="margin-top:14px"><button class="btn p">送出報名</button><span class="small">送出後狀態為「待審查」</span></div></form>`:''}
- ${U.done?`<section class="note k-ok"><b style="font-size:17px">已收到報名！報名編號 ${esc(U.done)}</b><br>目前狀態：待審查。${CLOUD?'收件確認信已寄到你的 Email':'收件確認信已寄出（見寄件匣）'}，錄取結果於名單確認後統一通知。 <a href="#lookup">到查詢頁看狀態</a></section>`:''}
+ ${U.done?`<section class="note k-ok"><b style="font-size:17px">已收到報名！報名編號 ${esc(U.done)}</b><br>目前狀態：待審查。${CLOUD?'收件確認信已寄到你的 Email':'收件確認信已寄出（見寄件匣）'}，審查完成後會寄 Email 通知錄取結果。 <a href="#lookup">到查詢頁看狀態</a></section>`:''}
  ${past.length?`<details class="card"><summary><b>已結束場次（${past.length} 場）</b></summary><div class="tw"><table class="stack"><thead><tr><th>場次</th><th>日期</th><th>地點</th></tr></thead><tbody>${past.map(s=>`<tr><td><b>${esc(s.batch)}</b></td><td>${esc(s.date)}</td><td>${esc(s.place)}${s.special?'（專班）':''}</td></tr>`).join('')}</tbody></table></div></details>`:''}`},
 
 lookup(){if(U.looked&&!U.lookList&&!U.lookBusy){U.lookBusy=true;call('lookup',{email:U.email,tail:U.tail},{bg:true}).then(r=>{U.lookBusy=false;U.lookList=r.ok&&r.res?r.res.apps:[];if(route()==='lookup')render()})}
@@ -1199,10 +1214,10 @@ sessions(){const e=U.editSid&&S.sessions.find(x=>x.id===U.editSid&&x.status==='d
  ${S.sessions.map(s=>{const n=S.apps.filter(a=>a.sid===s.id).length,ic=S.assign.filter(x=>x.sid===s.id&&x.st===2).length;
   const st=RS[regState(s)];
   return `<tr><td><b>${esc(s.batch)}</b><div class="small">${esc(s.id)}</div></td><td>${esc(s.date)}<div class="small">${esc(s.place)}</div></td><td>${n}／${s.quota}+${s.wait}</td><td>${ic}／${s.need}</td><td>${badge(st[0],st[1])}</td>
-  <td>${s.status==='draft'?`<button class="btn s" data-act="sessedit" data-v="${s.id}">編輯</button> <button class="btn s ok" data-act="sesspub" data-v="${s.id}">公告</button> <button class="btn s no" data-act="sessdel" data-v="${s.id}">${U.sdelAsk===s.id?'再按一次確認刪除':'刪除'}</button>`:`${s.status==='open'?`<button class="btn s" data-act="close" data-v="${s.id}">截止報名</button> `:''}${!s.confirmed?`<button class="btn s" data-act="go" data-v="review:${s.id}">審查</button> `:''}${s.status==='notified'?`<button class="btn s" data-act="go" data-v="checkin:${s.id}">簽到退</button> `:''}<button class="btn s" data-act="go" data-v="instructors:${s.id}">教官</button>`}</td></tr>`}).join('')}</tbody></table></div>
- <p class="small">階段：報名中 → 截止・審查中 → 確認名單並統一通知 → 上課 QR 簽到退 → 結訓・開放證書</p>`},
+  <td>${s.status==='draft'?`<button class="btn s" data-act="sessedit" data-v="${s.id}">編輯</button> <button class="btn s ok" data-act="sesspub" data-v="${s.id}">公告</button> <button class="btn s no" data-act="sessdel" data-v="${s.id}">${U.sdelAsk===s.id?'再按一次確認刪除':'刪除'}</button>`:`${s.status==='open'?`<button class="btn s" data-act="close" data-v="${s.id}">截止報名</button> `:''}${s.status!=='done'?`<button class="btn s" data-act="go" data-v="review:${s.id}">審查</button> `:''}${s.status==='notified'?`<button class="btn s" data-act="go" data-v="checkin:${s.id}">簽到退</button> `:''}<button class="btn s" data-act="go" data-v="instructors:${s.id}">教官</button>`}</td></tr>`}).join('')}</tbody></table></div>
+ <p class="small">階段：報名中 → 截止・審查中 → 分批寄出審核結果（有人放棄自動遞補）→ 上課 QR 簽到退 → 結訓・開放證書</p>`},
 
-review(){const s=sess(U.rsid)||S.sessions[0],m=place(S,s.id),list=S.apps.filter(a=>a.sid===s.id),todo=toNotify(S,s.id),tn=todo.length,pendAll=list.filter(a=>!a.withdrawn&&a.review==='pending').length;
+review(){const s=sess(U.rsid)||S.sessions.find(x=>x.status!=='draft')||S.sessions[0];if(!s)return NOSESS;const m=place(S,s.id),list=S.apps.filter(a=>a.sid===s.id),todo=toNotify(S,s.id),tn=todo.length,pendAll=list.filter(a=>!a.withdrawn&&a.review==='pending').length;
  const c=k=>list.filter(a=>m[a.id].l.startsWith(k)).length,pend=list.filter(a=>m[a.id].l==='正取'&&a.review==='pending').length;
  return `<div class="row">${sessSelect('rsid',()=>true)}<div class="grow small">名額：正取 ${s.quota}・備取 ${s.wait}</div></div>
  <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))"><div class="stat">正取<b style="color:var(--ok)">${c('正取')}／${s.quota}</b></div><div class="stat">候補<b style="color:var(--warn)">${c('備取')}／${s.wait}</b></div><div class="stat">資格不符<b style="color:var(--bad)">${c('資格不符')}</b></div><div class="stat">正取中待審<b>${pend}</b></div></div>
@@ -1215,7 +1230,7 @@ review(){const s=sess(U.rsid)||S.sessions[0],m=place(S,s.id),list=S.apps.filter(
   return `<tr><td>${i+1}</td><td><b>${esc(a.name)}</b><div class="small">${esc(a.id)}</div></td><td>${esc(a.role)}<div class="small">${esc(a.unit)}</div></td><td class="small">${esc(a.phone)}<br>${esc(a.email)}</td><td>${a.licAI?badge(...(AIS[a.licAI.verdict]||AIS.review)):a.licImg?badge('人工審核','mute'):badge('未上傳','mute')}${a.licImg||a.licDemo?` <button class="btn s" data-act="licview" data-v="${a.id}">查看</button>`:''}</td><td>${badge(a.revBy==='AI'&&a.review==='pass'?'AI 自動通過':rv[0],rv[1])}</td><td>${badge(shown.l,shown.k)}</td><td>${nt}</td><td>${act}</td></tr>`}).join('')||'<tr><td colspan="9" class="mute">尚無報名</td></tr>'}</tbody></table></div>
  <section class="card row" style="border:2px solid var(--ink)"><div class="grow"><b>寄出審核結果通知</b><div class="small">只寄給<b>已審查、還沒通知</b>的人：錄取（含個人報到 QR）、備取（含順位）、未錄取／資格不符。待審的人不會寄，審好再按一次即可。${pendAll?`<b style="color:var(--bad)">還有 ${pendAll} 位待審。</b>`:''}${s.confirmed?' <a href="#mail">查看已寄出的通知信</a>':''}</div></div><button class="btn p" data-act="confirm" data-v="${s.id}" ${tn?'':'disabled'}>${tn?`寄出 ${tn} 封通知`:'目前沒有要寄的'}</button></section>`},
 
-instructors(){const s=sess(U.isid)||S.sessions[0],L=S.assign.filter(x=>x.sid===s.id&&x.st!==5),ok=L.filter(x=>x.st===2),pend=L.filter(x=>x.st===4).length,reqs=L.filter(x=>x.req);
+instructors(){const s=sess(U.isid)||S.sessions.find(x=>x.status!=='draft')||S.sessions[0];if(!s)return NOSESS;const L=S.assign.filter(x=>x.sid===s.id&&x.st!==5),ok=L.filter(x=>x.st===2),pend=L.filter(x=>x.st===4).length,reqs=L.filter(x=>x.req);
  const free=S.roster.filter(r=>!L.some(x=>x.iid===r.id));
  return `<div class="row">${sessSelect('isid',x=>x.status!=='done')}</div>
  <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))"><div class="stat">已錄取教官<b>${ok.length}／${s.need}</b></div><div class="stat">待審核<b style="color:var(--warn)">${pend} 人</b></div><div class="stat">待核准變更<b style="color:var(--warn)">${reqs.length} 筆</b></div><div class="stat">住宿<b>${ok.filter(x=>x.stay&&x.stay!=='不需要').length} 人</b></div><div class="stat">統一訂票<b>${ok.filter(x=>x.travel===PT).length} 人</b></div><div class="stat">高鐵票<b>${tix(ok,'高鐵')} 張</b></div><div class="stat">台鐵票<b>${tix(ok,'台鐵')} 張</b></div><div class="stat">素食<b>${ok.filter(x=>x.diet==='素').length} 人</b></div></div>
@@ -1225,7 +1240,7 @@ instructors(){const s=sess(U.isid)||S.sessions[0],L=S.assign.filter(x=>x.sid===s
  <form class="card row" data-form="addinst" style="align-items:flex-end"><label class="grow">承辦直接安排教官（不用報名）<select name="iid">${free.map(r=>`<option value="${r.id}">${esc(r.name)}</option>`).join('')}</select></label><label class="grow">授課單元<input name="role" value="情境演練"></label><button class="btn d" ${free.length?'':'disabled'}>加入</button></form>
  <section class="card row"><div class="grow small">教官在網站上報名，承辦人員按「錄取」或「不錄取」，系統會寄 Email 通知；錄取者填的食宿交通會自動回填；錄取與否決定後就不能再改。錄取後教官若修改住宿、交通或飲食，系統會寄信通知承辦人員，並在「動作」欄出現變更內容，按「核准變更」才生效。行前通知含集合時間、住宿、接駁與講義連結。</div><button class="btn" data-act="copylist">複製食宿交通・訂票清單</button><button class="btn p" data-act="brief" ${ok.length?'':'disabled'}>寄出行前通知（${ok.length}）</button></section>`},
 
-checkin(){const s=sess(U.csid)||S.sessions[2],list=S.apps.filter(a=>a.sid===s.id&&a.notice==='正取');const isIn=U.mode==='in',lab=isIn?'簽到':'簽退';
+checkin(){const s=sess(U.csid)||S.sessions.find(x=>x.status!=='draft')||S.sessions[0];if(!s)return NOSESS;const list=S.apps.filter(a=>a.sid===s.id&&a.notice==='正取');const isIn=U.mode==='in',lab=isIn?'簽到':'簽退';
  const nIn=list.filter(a=>a.att.in).length,nOut=list.filter(a=>a.att.out).length,nMan=list.filter(a=>a.att.inBy==='人工'||a.att.outBy==='人工').length,L=U.last;
  return `<div class="row">${sessSelect('csid',x=>x.confirmed)}<div class="roles" style="background:var(--soft)"><a href="#checkin" data-act="mode" data-v="in" class="${isIn?'on':''}" style="color:var(--ink)">簽到</a><a href="#checkin" data-act="mode" data-v="out" class="${isIn?'':'on'}" style="color:var(--ink)">簽退</a></div></div>
  <div class="cols"><section class="card" style="display:flex;flex-direction:column;gap:12px"><h2 style="margin:0">A. 掃描學員的個人 QR</h2>
@@ -1465,7 +1480,7 @@ document.addEventListener('submit',async e=>{const f=e.target,k=f.dataset.form;i
   const r=await act('newsess',{...d,id:U.editSid||'',draft,date:d.date?ymd(d.date)+wd:'',regStart:ymd(d.regStart),regEnd:ymd(d.regEnd)},draft?'已存成草稿：'+d.batch:'已成功公告：'+d.batch);
   if(r.ok){U.editSid=null;U.sessDone={batch:d.batch,draft};render();window.scrollTo({top:0})}return}
  if(k==='addinst'&&d.iid){act('addinst',{sid:U.isid,iid:d.iid,role:d.role},'已加入教官')}});
-window.addEventListener('hashchange',()=>{if(LIVE||$('#live'))liveStop(true);if(!(U.ov&&U.ov.force))U.ov=null;U.sessDone=null;U.tmp=null;U.loginErr=null;U.cancelAsk=null;U.delAsk=null;render();window.scrollTo({top:0})});
+window.addEventListener('hashchange',()=>{if(LIVE||$('#live'))liveStop(true);if(!(U.ov&&U.ov.force))U.ov=null;U.sessDone=null;U.tmp=null;U.loginErr=null;U.cancelAsk=null;U.delAsk=null;render();window.scrollTo({top:0});freshen()});
 /* ---------- 開始 ---------- */
 (async()=>{
  const badge0=$('#demobadge');if(badge0)badge0.hidden=CLOUD;
