@@ -16,7 +16,6 @@
 <meta property="og:image" content="https://ys3-tw.github.io/scan/icon-512.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Noto+Serif+TC:wght@700&display=swap">
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <style>
 /* VOICE: 清楚、冷靜、像正式上線的報名系統
    IDEA: 一張訓練報到單——每個人從報名到訓練證明的狀態一路往下走
@@ -341,9 +340,9 @@ function needDiff(x, q) { var o = []; NEEDK.forEach(function (k) { var a = needV
 function stuStatus(a, s) {
   if (a.withdrawn) return { l: '已取消', k: 'mute', t: '你已取消這筆報名' };
   if (!a.notice) return { l: '待審查', k: 'info', t: '審查完成後會以 Email 通知結果' };
-  if (s.status === 'done' && a.notice === '正取') return a.att.in && a.att.out ? { l: '已結訓', k: 'ok', t: '簽到 ' + a.att.in + '・簽退 ' + a.att.out } : { l: '未完成結訓', k: 'bad', t: '簽到或簽退紀錄不完整，請洽承辦' };
+  if (s.status === 'done' && a.notice === '正取') return a.absent ? { l: '未完成結訓', k: 'bad', t: '承辦人員登記為未完成課程，如有疑問請洽承辦' } : { l: '已結訓', k: 'ok', t: '可下載訓練證明' };
   var k = { 正取: 'ok', 已放棄: 'mute', 資格不符: 'bad', 未錄取: 'mute' }[a.notice] || 'warn';
-  return { l: a.notice || '待審查', k: k, t: a.notice === '正取' ? '錄取信已寄出，上課日出示報到 QR' : String(a.notice || '').indexOf('備取') === 0 ? '有人放棄時依序遞補並通知' : '' };
+  return { l: a.notice || '待審查', k: k, t: a.notice === '正取' ? '錄取信已寄出，請依通知時間到場報到' : String(a.notice || '').indexOf('備取') === 0 ? '有人放棄時依序遞補並通知' : '' };
 }
 function find(L, id) { for (var i = 0; i < L.length; i++) if (L[i].id === id) return L[i]; return null; }
 function lc(s) { return String(s || '').trim().toLowerCase(); }
@@ -362,7 +361,7 @@ var EN = {
 };
 var TABLES = {
   sessions: { sheet: '場次', cols: [['id', '場次ID'], ['batch', '場次名稱'], ['date', '上課日期'], ['place', '地點'], ['quota', '正取名額', 'n'], ['wait', '備取名額', 'n'], ['need', '教官需求', 'n'], ['regStart', '報名開始'], ['regEnd', '報名截止'], ['special', '專班（不開放報名）', 'b'], ['status', '階段', 'e:status'], ['confirmed', '名單已確認', 'b']] },
-  apps: { sheet: '學員報名', cols: [['id', '報名編號'], ['sid', '場次ID'], ['time', '報名時間'], ['name', '姓名'], ['gender', '性別'], ['edu', '學歷'], ['email', 'Email'], ['phone', '行動電話'], ['tel', '市話'], ['city', '縣市'], ['dist', '區域'], ['addr', '地址'], ['idno', '身分證字號'], ['unit', '服務單位'], ['dept', '部門'], ['title', '職稱'], ['birth', '出生年月日'], ['ename', '英文姓名'], ['role', '報名身分'], ['diet', '飲食'], ['note', '備註'], ['nophoto', '不同意肖像使用', 'b'], ['licImg', '證照照片'], ['aiv', 'AI 判定', 'w'], ['licAI', 'AI 判讀內容（系統用）', 'j'], ['review', '資格審查', 'e:review'], ['revBy', '審查方式'], ['withdrawn', '已取消/放棄', 'b'], ['notice', '錄取結果'], ['code', '報到代碼'], ['att', '簽到簽退（系統用）', 'j'], ['attIn', '簽到時間', 'w'], ['attOut', '簽退時間', 'w']] },
+  apps: { sheet: '學員報名', cols: [['id', '報名編號'], ['sid', '場次ID'], ['time', '報名時間'], ['name', '姓名'], ['gender', '性別'], ['edu', '學歷'], ['email', 'Email'], ['phone', '行動電話'], ['tel', '市話'], ['city', '縣市'], ['dist', '區域'], ['addr', '地址'], ['idno', '身分證字號'], ['unit', '服務單位'], ['dept', '部門'], ['title', '職稱'], ['birth', '出生年月日'], ['ename', '英文姓名'], ['role', '報名身分'], ['diet', '飲食'], ['note', '備註'], ['nophoto', '不同意肖像使用', 'b'], ['licImg', '證照照片'], ['aiv', 'AI 判定', 'w'], ['licAI', 'AI 判讀內容（系統用）', 'j'], ['review', '資格審查', 'e:review'], ['revBy', '審查方式'], ['withdrawn', '已取消/放棄', 'b'], ['notice', '錄取結果'], ['code', '報到代碼'], ['att', '簽到簽退（系統用）', 'j'], ['attIn', '簽到時間', 'w'], ['attOut', '簽退時間', 'w'], ['absent', '未完成結訓（不發證明）', 'b']] },
   roster: { sheet: '教官名冊', cols: [['id', '教官ID'], ['regTime', '註冊時間'], ['name', '姓名'], ['email', 'Email'], ['idno', '身分證字號'], ['phone', '聯絡電話'], ['birth', '出生年月日'], ['school', '最高學歷學校科系'], ['level', '級別'], ['gradyear', '畢業年度（民國）'], ['eduImgs', '學歷證明檔案', 'L'], ['lics', '專業證照', 'L'], ['licImgs', '專業證照檔案', 'L'], ['job', '現職單位/職稱/年資'], ['unit', '服務單位'], ['acc', '參與台災ACC'], ['prof', '專業類別（顯示用）']] },
   assign: { sheet: '教官報名', cols: [['id', '報名ID'], ['sid', '場次ID'], ['iid', '教官ID'], ['iname', '教官姓名', 'w'], ['time', '報名時間'], ['role', '希望單元'], ['st', '狀態', 'e:ist'], ['stay', '住宿'], ['travel', '交通'], ['diet', '飲食'], ['goKind', '去程車種'], ['goDate', '去程日期'], ['goFrom', '去程起站'], ['goTo', '去程抵達站'], ['goNo', '去程車次'], ['goTime', '去程發車時間'], ['bkKind', '回程車種'], ['bkDate', '回程日期'], ['bkFrom', '回程起站'], ['bkTo', '回程抵達站'], ['bkNo', '回程車次'], ['bkTime', '回程發車時間'], ['note', '備註'], ['reqText', '需求變更申請（待核准）', 'w'], ['req', '需求變更（系統用）', 'j'], ['tixNote', '車票資訊'], ['tixFiles', '車票檔案', 'L'], ['tixSent', '車票寄出時間'], ['tixPub', '已寄出的車票（系統用）', 'j']] },
   accounts: { sheet: '帳號', cols: [['id', '帳號ID'], ['email', 'Email'], ['name', '姓名'], ['role', '身分', 'e:role'], ['iid', '教官編號'], ['acst', '狀態', 'e:acst'], ['must', '需改密碼', 'b'], ['salt', '鹽'], ['hash', '密碼雜湊'], ['fail', '失敗次數', 'n'], ['lock', '鎖定至', 'n'], ['last', '最後登入'], ['created', '建立時間']] },
@@ -444,20 +443,22 @@ function viewFor(DB, acc) {
   return V;
 }
 
-/* ---------- 通知信內容（網頁寄件匣與 Gmail 共用；qr 為產生 QR 圖的函式，沒有就只顯示代碼） ---------- */
+/* ---------- 通知信內容（網頁寄件匣與 Gmail 共用） ---------- */
 function escH(v) { return String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function mailHTML(m, DB, qr, siteUrl) {
   var a = m.appId ? find(DB.apps, m.appId) : null, s = sessOf(DB, m.sid), nm = escH(m.name || (a && a.name) || '');
-  var head = '<div class="h" style="background:#0B2E6F;color:#fff;padding:14px 18px"><div style="font-size:13px;opacity:.8">寄給 ' + escH(m.to) + '・' + escH(m.time) + '</div><div style="font-size:18px;font-weight:700">' + escH(m.subject) + '</div></div>';
-  var info = s ? '<div style="background:#F3F4F6;border-radius:10px;padding:12px 14px;font-size:14px">課程｜' + escH(sname(s)) + '<br>日期｜' + escH(s.date) + '　報到 07:30–08:00・課程 08:30–17:30<br>地點｜' + escH(s.place) + '</div>' : '';
+  /* 信件版面：單欄、表格排版（Gmail 不支援 flex），手機也好讀 */
+  var head = '<div style="background:#0B2E6F;color:#fff;padding:18px 24px"><div style="font-size:13px;opacity:.85">援手3.0 培訓平台' + (siteUrl ? '' : '・寄給 ' + escH(m.to) + '・' + escH(m.time)) + '</div><div style="font-size:19px;font-weight:700;line-height:1.5;margin-top:4px">' + escH(m.subject) + '</div></div>';
+  var row = function (k, v) { return '<tr><td style="padding:8px 12px;color:#6B7280;white-space:nowrap;vertical-align:top;width:72px;border-bottom:1px solid #E5E7EB">' + k + '</td><td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #E5E7EB">' + v + '</td></tr>'; };
+  var info = s ? '<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;background:#F9FAFB;border:1px solid #E5E7EB;border-radius:8px;font-size:15px">' + row('課程', escH(sname(s))) + row('日期', escH(s.date)) + row('時間', '報到 07:30–08:00<br>課程 08:30–17:30') + row('地點', escH(s.place)) + '</table>' : '';
   var site = siteUrl ? '<a href="' + siteUrl + '">援手3.0 培訓平台</a>' : '報名網站';
   var body, k = m.kind;
   if ((k === 'admit' || k === 'promote') && a) {
-    var q = qr ? qr('YS3:' + a.code) : '';
-    body = '<div>' + nm + ' 您好：<br>' + (k === 'promote' ? '因有錄取者放棄，您已由備取<b>遞補錄取</b>。' : '您報名的課程已審查通過，<b>正式錄取</b>。') + '上課當天請出示個人報到 QR，由承辦人員掃描報到（簽到、簽退共用）。</div>' + info +
-      '<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;border:1px dashed #9CA3AF;border-radius:12px;padding:12px">' + (q ? '<img alt="個人報到 QR" src="' + q + '" style="width:160px;height:160px">' : '') + '<div style="flex:1 1 200px"><b style="font-size:17px">個人報到代碼</b><br><b style="font-size:24px;letter-spacing:3px;color:#B00D27">' + escH(a.code) + '</b><br><span style="font-size:13px;color:#4B5563">報名編號 ' + escH(a.id) + (q ? '' : '<br>到' + site + '「錄取查詢」輸入 Email＋手機末 4 碼，即可顯示報到 QR。') + '</span></div></div>' +
-      '<div style="background:#FFF7ED;border:1px solid #FED7AA;border-radius:10px;padding:12px 14px;font-size:14px"><b>找不到這封信或 QR？</b><br>1. 到' + site + '「錄取查詢」輸入 Email＋手機末 4 碼，可重新顯示 QR。<br>2. 或在報到處告知姓名＋手機末 4 碼（或報到代碼），由承辦人員人工報到。</div>' +
-      '<div style="font-size:14px;color:#4B5563">報到時請攜帶執業執照或專業資格證照正本，以及身分證明文件。需完成簽到、簽退並通過評核，才能下載訓練證明。無法出席請盡早到「錄取查詢」取消報名，名額將遞補給候補學員。</div>';
+    body = '<div>' + nm + ' 您好：<br>' + (k === 'promote' ? '因有錄取者放棄，您已由備取<b>遞補錄取</b>。' : '您報名的課程已審查通過，<b>正式錄取</b>。') + '請於上課當天依下列時間到場報到。</div>' + info +
+      '<div style="font-size:15px"><b>注意事項</b><ul style="margin:6px 0 0;padding-left:22px">' +
+      '<li>報到時請攜帶<b>執業執照或專業資格證照正本</b>，以及身分證明文件。</li>' +
+      '<li>完成全天課程並通過評核，結訓後可到' + site + '「錄取查詢」輸入 Email＋手機末 4 碼下載訓練證明。</li>' +
+      '<li>無法出席請盡早到「錄取查詢」取消報名，名額將遞補給候補學員。</li></ul></div>';
   }
   else if (k === 'wait' && a) body = '<div>' + nm + ' 您好：<br>感謝報名。您目前為<b>' + escH(a.notice) + '</b>，如有錄取者放棄將依序遞補並另行通知。</div>' + info;
   else if (k === 'received' && a) body = '<div>' + nm + ' 您好：<br>已收到您的報名（編號 ' + escH(a.id) + '），目前<b>待審查</b>。審查完成後會再寄 Email 通知您結果。</div>' + info;
@@ -480,7 +481,10 @@ function mailHTML(m, DB, qr, siteUrl) {
   else if (k === 'insno') body = '<div>' + nm + ' 教官您好：<br>感謝您報名擔任本場次教官。本場次教官名額已滿，這次未能安排，歡迎報名其他場次。</div>' + info;
   else if (a) body = '<div>' + nm + ' 您好：<br>感謝報名。本梯次報名結果：<b>' + escH(a.notice) + '</b>。' + (a.notice === '資格不符' ? '如有疑問請回覆本信洽詢。' : '歡迎報名後續梯次。') + '</div>' + info;
   else body = '<div>' + nm + ' 您好：</div>' + info;
-  return '<div class="mail" style="background:#fff;color:#111827;border-radius:12px;overflow:hidden;border:1px solid #E5E7EB;font-family:sans-serif">' + head + '<div class="bd" style="padding:16px 18px;display:flex;flex-direction:column;gap:12px;line-height:1.7">' + body + '<div style="font-size:12px;color:#6B7280;border-top:1px solid #E5E7EB;padding-top:10px">' + ORG + '・' + CONTACT + '</div></div></div>';
+  /* 每段之間留空行；稱呼獨立一行 */
+  body = body.replace(/<div>([^<]*?(?:您好：|您好:))<br>/, '<div style="margin:0 0 6px;font-size:16px">$1</div><div>')
+    .replace(/<div style="/g, '<div style="margin:0 0 18px;').replace(/<div>/g, '<div style="margin:0 0 18px">').replace(/<table /g, '<table style="margin:0 0 18px" ').replace(/<table style="margin:0 0 18px" role="presentation" cellpadding="0" cellspacing="0" style="/g, '<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 18px;');
+  return '<div class="mail" style="max-width:600px;margin:0 auto;background:#fff;color:#111827;border-radius:12px;overflow:hidden;border:1px solid #E5E7EB;font-family:\'Noto Sans TC\',\'Microsoft JhengHei\',sans-serif">' + head + '<div class="bd" style="padding:22px 24px 8px;font-size:15px;line-height:1.8">' + body + '</div><div style="padding:14px 24px;background:#F9FAFB;border-top:1px solid #E5E7EB;font-size:13px;line-height:1.7;color:#6B7280">' + ORG + '<br>' + CONTACT + '<br>此信由系統自動寄出，如有疑問請直接回覆本信。</div></div>';
 }
 
 /* ---------- 所有會改資料的動作 ----------
@@ -507,7 +511,7 @@ function chkApp_(DB, p) {
 }
 function lookupList_(DB, email, tail) {
   return DB.apps.filter(function (a) { return lc(a.email) === lc(email) && String(a.phone).slice(-4) === String(tail || '').trim() && String(tail || '').trim().length === 4; })
-    .map(function (a) { return { id: a.id, sid: a.sid, name: a.name, unit: a.unit, notice: a.notice, withdrawn: a.withdrawn, review: a.review, code: a.notice === '正取' ? a.code : '', att: a.att || {}, time: a.time }; });
+    .map(function (a) { return { id: a.id, sid: a.sid, name: a.name, unit: a.unit, notice: a.notice, withdrawn: a.withdrawn, review: a.review, absent: !!a.absent, att: a.att || {}, time: a.time }; });
 }
 var ACTIONS = {
   boot: function () { return {}; },
@@ -712,21 +716,7 @@ var ACTIONS = {
     DB.assign.filter(function (x) { return x.sid === p.sid && x.st === 2; }).forEach(function (x) { n++; mailIns(DB, x.iid, 'brief', '【援手3.0】教官行前通知｜' + s.batch + ' ' + s.date, s.id); });
     return { res: { n: n } };
   },
-  resend: function (DB, p) { var a = find(DB.apps, p.id), s = sessOf(DB, a.sid); mail(DB, a, 'admit', '【援手3.0】補寄報到 QR｜' + s.batch + ' ' + s.date); return { res: { name: a.name } }; },
-  checkin: function (DB, p) {
-    var isIn = p.mode !== 'out', k = isIn ? 'in' : 'out', lab = isIn ? '簽到' : '簽退', c = String(p.code || '').trim().toUpperCase();
-    var a = DB.apps.filter(function (x) { return x.code === c; })[0], L;
-    if (!a) L = { ok: false, name: '無法辨識', msg: '不是本系統的報到 QR' };
-    else if (a.sid !== p.sid) L = { ok: false, name: a.name, msg: '不是本場次學員（' + sname(sessOf(DB, a.sid)) + '）' };
-    else if (a.notice !== '正取') L = { ok: false, name: a.name, msg: '非錄取學員（' + (a.notice || '未審查') + '）' };
-    else if (a.att[k]) L = { ok: false, name: a.name, msg: '已' + lab + '（' + a.att[k] + '），不重複記錄' };
-    else if (!isIn && !a.att.in) L = { ok: false, name: a.name, msg: '尚未簽到，無法簽退' };
-    else {
-      a.att[k] = /^([01]\d|2[0-3]):[0-5]\d$/.test(p.at || '') ? p.at : hhmm(); a.att[k + 'By'] = p.by === '人工' ? '人工' : 'QR'; if (p.by === '人工') a.att[k + 'Why'] = p.reason || '';
-      L = { ok: true, name: a.name, msg: lab + '成功 ' + a.att[k] + (p.by === '人工' ? '（人工）' : '') + '・' + a.unit };
-    }
-    return { res: L };
-  }
+  absent: function (DB, p) { var a = find(DB.apps, p.id); if (!a) throw E_('找不到這位學員'); a.absent = !!p.on; return { res: { name: a.name } }; }
 };
 
 </script>
@@ -763,7 +753,7 @@ function seed(){
  const D={seq:100,sessions:sessionsFromBeClass(),apps:[],outbox:[],assign:[],authlog:[],
  roster:[['I1','醫師','示範醫院急診部','趙文彬','0921000111','chao'],['I2','護理師','示範醫院急診室','孫美玲','0921000222','sun'],['I3','救護技術員（EMT）','示範消防局','錢志明','0921000333','chien'],['I4','醫師','示範醫院創傷科','周雅琪','0921000444','chou'],['I5','專科護理師','示範醫院外科','吳俊傑','0921000555','wujj'],['I6','藥師','示範醫院藥劑部','鄭佳慧','0921000666','cheng.jh']]
   .map(([id,prof,unit,name,phone,em])=>({id,prof,unit,name,phone,email:em+'@example.com',lics:[prof],job:unit})),
- news:[...JSON.parse(JSON.stringify(NEWS0)),{id:'N3',tag:'證明',date:'2026/11/05',title:'高雄場訓練證明已開放下載',body:'10/24、10/25 高雄場完成簽到與簽退的學員，可到錄取查詢頁下載訓練證明。',link:'lookup',on:true}],
+ news:[...JSON.parse(JSON.stringify(NEWS0)),{id:'N3',tag:'證明',date:'2026/11/05',title:'高雄場訓練證明已開放下載',body:'10/24、10/25 高雄場完成結訓的學員，可到錄取查詢頁下載訓練證明。',link:'lookup',on:true}],
  /* 帳號：密碼只存「鹽＋雜湊」(SHA-256)，示範密碼皆為 demo1234 */
  accounts:[
   {id:'U1',role:'adm',name:'林雅惠',email:'admin@example.com',salt:'7b86d96eb9b56953',hash:'50c4a643c28a7f40bad970b9d997f0cdf2d4c36653d67fccdaa339767aaa1eeb'},
@@ -859,6 +849,9 @@ async function tixAdd(files){U.tixUp=U.tixUp||[];
  const b=$('#tixnew');if(b)b.innerHTML=tixNewHTML()}
 const tixNewHTML=()=>(U.tixUp||[]).map((f,i)=>`<span class="pill">${esc(f.name)} <button type="button" class="lnk" data-act="tixdel" data-v="${i}" aria-label="移除 ${esc(f.name)}">✕</button></span>`).join(' ');
 
+/* 英文姓名：姓氏、名字分兩格填，組成護照格式「姓氏, 名字」 */
+const enameOf=(l,f)=>{const c=v=>String(v||'').trim().toUpperCase().replace(/\s+/g,' ').replace(/\s*-\s*/g,'-');l=c(l);f=c(f);return /^[A-Z][A-Z -]*$/.test(l)&&/^[A-Z][A-Z -]*$/.test(f)?l+', '+f:''};
+document.addEventListener('input',e=>{if(e.target.dataset&&e.target.dataset.ename!==undefined){const fm=e.target.form,b=$('#eprev');if(fm&&b){const v=enameOf(fm.elast.value,fm.efirst.value);b.innerHTML=v?'證照上會印成：<b>'+esc(v)+'</b>（姓氏, 名字）':'證照上會印成：<b>WANG, DA-MIN</b>（姓氏, 名字）'}}});
 /* ---------- 登入／登出 ---------- */
 async function doLogin(role,email,pw){const r=await call('login',{role,email,pw});if(r.skip)return;
  if(!r.ok){U.loginErr=r.err;U.lastEmail=email;render();return}
@@ -909,7 +902,7 @@ async function upFiles(k,files){U.regUp=U.regUp||{edu:[],lic:[]};const L=U.regUp
   try{const bm=await createImageBitmap(f),sc=Math.min(1,1200/Math.max(bm.width,bm.height)),c=document.createElement('canvas');c.width=Math.round(bm.width*sc);c.height=Math.round(bm.height*sc);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(bm,0,0,c.width,c.height);L.push(c.toDataURL('image/jpeg',.75))}catch(e){toast(f.name+' 無法讀取')}}
  const b=$('#up-'+k);if(b)b.innerHTML=upHTML(k)}
 function loginView(role,m){if(role==='ins'&&U.reg)return regView(m);const demo=!CLOUD&&DB?DB.accounts.filter(a=>a.role===role&&a.active&&!a.pending).slice(0,3):[];
- return `<form class="card login" data-form="login" data-v="${role}"><div><h1>${RN[role]}登入</h1><p class="mute" style="margin:0">${role==='adm'?'後台：場次、學員與教官審核、簽到退與帳號管理。':'報名擔任教官、查看錄取結果，填寫住宿交通需求。'}</p></div>
+ return `<form class="card login" data-form="login" data-v="${role}"><div><h1>${RN[role]}登入</h1><p class="mute" style="margin:0">${role==='adm'?'後台：場次、學員與教官審核、結訓名單與帳號管理。':'報名擔任教官、查看錄取結果，填寫住宿交通需求。'}</p></div>
  ${m?`<div class="note k-warn">你目前以 ${esc(m.name)}（${RN[m.role]}）登入。登入${RN[role]}帳號會先登出目前的帳號。</div>`:''}
  <label>Email<input name="email" type="email" required autocomplete="username" value="${esc(U.lastEmail||'')}"></label>
  <label>密碼<input name="pw" type="password" required autocomplete="current-password"></label>
@@ -962,7 +955,7 @@ function railShow(box,q,r,leg){
  box.innerHTML=`<div class="small" style="margin-bottom:6px">${esc(q.kind)} ${esc(q.date)} ${esc(q.from)} → ${esc(q.to)}，共 ${r.trains.length} 班，點一下帶入車次${leg==='go'?'（標 ★ 的班次 07:00 前抵達）':''}</div>
  <div class="trains">${r.trains.map(t=>`<button type="button" class="btn s ${t.no===cur?'d':''}" data-act="railpick" data-v="${esc(t.no)}|${esc(t.dep)}">${leg==='go'&&t.arr&&t.arr<='07:00'?'★ ':''}<b>${esc(t.no)}</b>${t.type&&q.kind==='台鐵'?' '+esc(t.type):''}　${esc(t.dep)} → ${esc(t.arr)}</button>`).join('')}</div>`}
 const ROUTES={portal:['pub','入口'],home:['stu','場次報名'],lookup:['stu','錄取查詢・訓練證明'],inst:['ins','場次報名'],
- sessions:['adm','場次管理'],review:['adm','學員審查・備取'],instructors:['adm','教官報名審核'],checkin:['adm','QR 簽到退'],mail:['adm','通知信寄件匣'],news:['adm','公告管理'],accounts:['adm','帳號管理']};
+ sessions:['adm','場次管理'],review:['adm','學員審查・備取'],instructors:['adm','教官報名審核'],checkin:['adm','結訓・證明'],mail:['adm','通知信寄件匣'],news:['adm','公告管理'],accounts:['adm','帳號管理']};
 const route=()=>{const h=location.hash.slice(1);return ROUTES[h]?h:'portal'};
 function render(){const r=route(),role=ROUTES[r][0];
  let m=S.me;
@@ -976,7 +969,8 @@ function render(){const r=route(),role=ROUTES[r][0];
  $('#who').innerHTML=(role!=='pub'?`<span class="rolechip">${RL[role]}專區</span>`:'')+(m?`<span>${esc(m.name)}・${RN[m.role]}</span><button type="button" data-act="mypw">修改密碼</button><button type="button" data-act="logout">登出</button>`:'')+(role!=='pub'?'<a href="#portal">切換身分</a>':'');
  $('#sub').innerHTML=nav?Object.entries(ROUTES).filter(([,v])=>v[0]===role).map(([k,v])=>`<a href="#${k}" class="${k===r?'on':''}">${v[1]}</a>`).join('')+(role==='adm'&&/^https:\/\/docs\.google\.com\//.test(S.sheetUrl||'')?`<a href="${esc(S.sheetUrl)}" target="_blank" rel="noopener">開啟 Google 試算表 ↗</a>`:''):'';
  $('#sub').hidden=!nav;
- $('#app').innerHTML=!BOOTED?'<section class="card"><span class="spin" aria-hidden="true"></span> 載入中…</section>':(ok?VIEWS[r]():loginView(role,m))+footer();syncNeeds(document);renderOv();hydrate();if(r==='portal')carStart();else clearInterval(carT)}
+ let body;try{body=!BOOTED?'<section class="card"><span class="spin" aria-hidden="true"></span> 載入中…</section>':(ok?VIEWS[r]():loginView(role,m))}catch(e){console.error(e);body=`<section class="card"><h2 style="margin-top:0">這一頁暫時無法顯示</h2><p class="mute">資料可能有欄位被改動（例如試算表標題列）。請重新整理，若仍然如此請聯絡承辦人員。</p><p class="small mute">${esc(e.message||String(e))}</p></section>`}
+ $('#app').innerHTML=body+footer();syncNeeds(document);renderOv();hydrate();if(r==='portal')carStart();else clearInterval(carT)}
 const RL={stu:'學員',ins:'教官',adm:'承辦人員'};
 const ICON={stu:'<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>',
  ins:'<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 4-9 4-9-4 9-4z"/><path d="M6 9v5c0 2 3 4 6 4s6-2 6-4V9"/></svg>',
@@ -1101,16 +1095,16 @@ portal(){
  return `<img class="banner" src="${HERO}" alt="援手3.0 ACTION READY，GCTF Connect × 台灣災難醫療隊發展協會，Helping hands for others, you can save lives">
  <div class="pick-h"><h1>請選擇你的身分</h1><p class="mute" style="margin:0">學員不需要帳號；教官與承辦人員請用帳號登入。</p></div>
  <div class="pgrid">
- ${card('home','stu','我是學員','報名訓練場次、查詢錄取結果、出示報到 QR、下載訓練證明。','進入報名（免登入）')}
+ ${card('home','stu','我是學員','報名訓練場次、查詢錄取結果、下載訓練證明。','進入報名（免登入）')}
  ${card('inst','ins','我是教官','註冊帳號、報名擔任各場次教官，錄取後填寫住宿與交通需求。','教官登入・註冊')}
- ${card('sessions','adm','我是承辦人員','場次管理、學員與教官報名審核、候補遞補、QR 簽到退、公告與帳號管理。','承辦人員登入')}</div>
+ ${card('sessions','adm','我是承辦人員','場次管理、學員與教官報名審核、候補遞補、結訓名單、公告與帳號管理。','承辦人員登入')}</div>
  ${carouselHTML()}
  ${agendaHTML()}
  <p class="small" style="margin:0">課程聯絡：${ORG} ${CONTACT}</p>`},
 home(){const up=S.sessions.filter(s=>s.status!=='done'),past=S.sessions.filter(s=>s.status==='done');const ann=S.sessions.filter(s=>s.confirmed&&s.status!=='done');
  const ap=U.applySid&&sess(U.applySid),opt=(a,v)=>a.map(x=>`<option ${x===v?'selected':''}>${x}</option>`).join('');
- return `<section class="card"><h1>訓練場次報名</h1><p class="mute" style="margin:0 0 12px">免費參加，依報名先後順序錄取。送出後會收到收件確認信，那只代表資料已送出；錄取結果以審查完成後寄出的「錄取通知」為準，信內附個人報到 QR。</p>
- <div class="steps"><span>1 線上報名</span><span>2 資格審查</span><span>3 審查後寄出結果</span><span>4 上課出示 QR 報到</span><span>5 下載訓練證明</span></div></section>
+ return `<section class="card"><h1>訓練場次報名</h1><p class="mute" style="margin:0 0 12px">免費參加，依報名先後順序錄取。送出後會收到收件確認信，那只代表資料已送出；錄取結果以審查完成後寄出的「錄取通知」為準。</p>
+ <div class="steps"><span>1 線上報名</span><span>2 資格審查</span><span>3 審查後寄出結果</span><span>4 上課・結訓</span><span>5 下載訓練證明</span></div></section>
  ${ann.length?`<div class="note k-info"><b>公告</b>　${ann.map(s=>esc(sname(s))+' 錄取名單已公布，請至 <a href="#lookup">錄取查詢</a>').join('<br>')}</div>`:''}
  ${INFO}
  <details class="card"><summary><b>當日課程流程</b>　07:30 報到至 17:30，含兩段分組輪站與大量傷患情境演練</summary>${agendaHTML(true)}</details>
@@ -1123,7 +1117,7 @@ home(){const up=S.sessions.filter(s=>s.status!=='done'),past=S.sessions.filter(s
   <label>性別 *<select name="gender" required><option value="">請選擇</option>${opt(['男','女'])}</select></label>
   <label>學歷 *<select name="edu" required><option value="">請選擇</option>${opt(['博士','碩士','大學專科','高中職','國中','國小'])}</select></label></div>
   <h3 class="fs">2　聯絡方式</h3><div class="form">
-  <label>Email *（寄送結果與報到 QR）<input name="email" type="email" required autocomplete="email"></label>
+  <label>Email *（寄送審查結果）<input name="email" type="email" required autocomplete="email"></label>
   <label>行動電話 *<input name="phone" required inputmode="tel" pattern="09[0-9]{8}" placeholder="0912345678"></label>
   <label>市話<input name="tel" inputmode="tel" placeholder="(03)1234567#123"></label>
   <label>縣市 *<select name="city" required><option value="">請選擇</option>${opt(CITIES)}</select></label>
@@ -1133,7 +1127,10 @@ home(){const up=S.sessions.filter(s=>s.status!=='done'),past=S.sessions.filter(s
   <label>身分證字號 *<input name="idno" required maxlength="10" placeholder="A123456789" style="text-transform:uppercase"></label>
   <label>服務單位（公司名稱）*<input name="unit" required autocomplete="organization"></label><label>部門 *<input name="dept" required></label><label>職稱 *<input name="title" required></label>
   <label>出生年月日 *<input name="birth" type="date" required></label>
-  <label>證照用英文姓名 *（護照格式，例：WANG, DA-MIN）<input name="ename" required placeholder="WANG, DA-MIN" style="text-transform:uppercase"></label></div>
+  <div class="wide"><div style="font-weight:600;margin-bottom:6px">證照用英文姓名 *（依護照拼法，姓氏在前）</div><div class="row" style="gap:12px;align-items:flex-start">
+   <label style="flex:1;min-width:140px">英文姓氏 *<input name="elast" required placeholder="WANG" title="只能填英文字母，例：WANG" autocomplete="family-name" style="text-transform:uppercase" data-ename></label>
+   <label style="flex:2;min-width:180px">英文名字 *<input name="efirst" required placeholder="DA-MIN" title="只能填英文字母、空格或連字號，例：DA-MIN" autocomplete="given-name" style="text-transform:uppercase" data-ename></label></div>
+   <div class="small" id="eprev" style="margin-top:4px">證照上會印成：<b>WANG, DA-MIN</b>（姓氏, 名字）</div></div></div>
   <h3 class="fs">4　報名身分與其他</h3><div class="form">
   <label class="wide">報名身分 *<select name="role" required><option value="">請選擇</option>${CATS.map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select></label>
   <label>飲食習慣 *<select name="diet" required>${opt(['葷食','素食'])}</select></label>
@@ -1150,14 +1147,14 @@ home(){const up=S.sessions.filter(s=>s.status!=='done'),past=S.sessions.filter(s
 
 lookup(){if(U.looked&&!U.lookList&&!U.lookBusy){U.lookBusy=true;call('lookup',{email:U.email,tail:U.tail},{bg:true}).then(r=>{U.lookBusy=false;U.lookList=r.ok&&r.res?r.res.apps:[];if(route()==='lookup')render()})}
  const list=U.lookList||[];
- return `<form class="card" data-form="lookup"><h1>查詢錄取結果・報到 QR・訓練證明</h1><p class="mute" style="margin-top:0">輸入報名時的 Email 與手機末 4 碼，不需登入。${CLOUD?'':'（示範：wang@example.com／5678）'}</p>
+ return `<form class="card" data-form="lookup"><h1>查詢錄取結果・訓練證明</h1><p class="mute" style="margin-top:0">輸入報名時的 Email 與手機末 4 碼，不需登入。${CLOUD?'':'（示範：wang@example.com／5678）'}</p>
  <div class="row" style="align-items:flex-end"><label class="grow">Email<input name="email" type="email" value="${esc(U.email)}" required></label><label style="flex:0 1 160px">手機末 4 碼<input name="tail" value="${esc(U.tail)}" inputmode="numeric" maxlength="4" required></label><button class="btn d">查詢</button></div></form>
  ${U.looked&&!U.lookList?'<p class="mute"><span class="spin" aria-hidden="true"></span> 查詢中…</p>':U.looked?(list.length?`<h2 style="margin:4px 0 0">${esc(list[0].name)} 的報名紀錄</h2>${list.slice().reverse().map(a=>{const s=sess(a.sid),st=stuStatus(a,s);
   return `<div class="card row"><div class="grow"><b>${esc(sname(s))}</b><div class="small">${esc(s.date)}・報名編號 ${esc(a.id)}</div></div>${badge(st.l,st.k)}<div class="grow small">${esc(st.t)}</div>
-  ${st.l==='正取'&&s.status!=='done'?`<button class="btn d" data-act="showqr" data-v="${a.id}">顯示報到 QR</button>`:''}${!a.withdrawn&&s.status!=='done'&&a.review!=='fail'?`<button class="btn s no" data-act="cancel" data-v="${a.id}">${U.cancelAsk===a.id?'再按一次確認取消':'取消報名'}</button>`:''}${st.l==='已結訓'?`<button class="btn p" data-act="cert" data-v="${a.id}">訓練證明</button>`:''}</div>`}).join('')}`
+  ${!a.withdrawn&&s.status!=='done'&&a.review!=='fail'?`<button class="btn s no" data-act="cancel" data-v="${a.id}">${U.cancelAsk===a.id?'再按一次確認取消':'取消報名'}</button>`:''}${st.l==='已結訓'?`<button class="btn p" data-act="cert" data-v="${a.id}">訓練證明</button>`:''}</div>`}).join('')}`
   :`<div class="note k-bad">查無資料，請確認 Email 與手機末 4 碼。</div>`):''}`},
 
-inst(){const acc=S.me||{},me=S.roster.find(r=>r.id===acc.iid),wait=!!acc.pending;const mine=S.assign.filter(x=>x.iid===acc.iid&&x.st!==5).sort((a,b)=>sess(a.sid).date<sess(b.sid).date?-1:1);
+inst(){const acc=S.me||{},me=S.roster.find(r=>r.id===acc.iid),wait=!!acc.pending;const mine=S.assign.filter(x=>x.iid===acc.iid&&x.st!==5&&sess(x.sid)).sort((a,b)=>sess(a.sid).date<sess(b.sid).date?-1:1);
  const open=S.sessions.filter(s=>s.status!=='done'&&!s.special&&!mine.some(x=>x.sid===s.id));
  /* 帳號還沒核准：只顯示審核狀態與註冊時勾選的場次，不顯示任何報名按鈕 */
  if(wait)return `<section class="card"><h1>教官帳號審核中</h1><p class="mute" style="margin:0">${esc(me?me.name:acc.name||'')} 您好，已收到您的註冊資料。承辦人員核准帳號後會寄 Email 通知您，之後再登入就可以報名場次、填寫住宿與交通需求。</p>
@@ -1214,8 +1211,8 @@ sessions(){const e=U.editSid&&S.sessions.find(x=>x.id===U.editSid&&x.status==='d
  ${S.sessions.map(s=>{const n=S.apps.filter(a=>a.sid===s.id).length,ic=S.assign.filter(x=>x.sid===s.id&&x.st===2).length;
   const st=RS[regState(s)];
   return `<tr><td><b>${esc(s.batch)}</b><div class="small">${esc(s.id)}</div></td><td>${esc(s.date)}<div class="small">${esc(s.place)}</div></td><td>${n}／${s.quota}+${s.wait}</td><td>${ic}／${s.need}</td><td>${badge(st[0],st[1])}</td>
-  <td>${s.status==='draft'?`<button class="btn s" data-act="sessedit" data-v="${s.id}">編輯</button> <button class="btn s ok" data-act="sesspub" data-v="${s.id}">公告</button> <button class="btn s no" data-act="sessdel" data-v="${s.id}">${U.sdelAsk===s.id?'再按一次確認刪除':'刪除'}</button>`:`${s.status==='open'?`<button class="btn s" data-act="close" data-v="${s.id}">截止報名</button> `:''}${s.status!=='done'?`<button class="btn s" data-act="go" data-v="review:${s.id}">審查</button> `:''}${s.status==='notified'?`<button class="btn s" data-act="go" data-v="checkin:${s.id}">簽到退</button> `:''}<button class="btn s" data-act="go" data-v="instructors:${s.id}">教官</button>`}</td></tr>`}).join('')}</tbody></table></div>
- <p class="small">階段：報名中 → 截止・審查中 → 分批寄出審核結果（有人放棄自動遞補）→ 上課 QR 簽到退 → 結訓・開放證書</p>`},
+  <td>${s.status==='draft'?`<button class="btn s" data-act="sessedit" data-v="${s.id}">編輯</button> <button class="btn s ok" data-act="sesspub" data-v="${s.id}">公告</button> <button class="btn s no" data-act="sessdel" data-v="${s.id}">${U.sdelAsk===s.id?'再按一次確認刪除':'刪除'}</button>`:`${s.status==='open'?`<button class="btn s" data-act="close" data-v="${s.id}">截止報名</button> `:''}${s.status!=='done'?`<button class="btn s" data-act="go" data-v="review:${s.id}">審查</button> `:''}${s.status==='notified'?`<button class="btn s" data-act="go" data-v="checkin:${s.id}">結訓名單</button> `:''}<button class="btn s" data-act="go" data-v="instructors:${s.id}">教官</button>`}</td></tr>`}).join('')}</tbody></table></div>
+ <p class="small">階段：報名中 → 截止・審查中 → 分批寄出審核結果（有人放棄自動遞補）→ 上課 → 結訓（確認完成名單）・開放證書</p>`},
 
 review(){const s=sess(U.rsid)||S.sessions.find(x=>x.status!=='draft')||S.sessions[0];if(!s)return NOSESS;const m=place(S,s.id),list=S.apps.filter(a=>a.sid===s.id),todo=toNotify(S,s.id),tn=todo.length,pendAll=list.filter(a=>!a.withdrawn&&a.review==='pending').length;
  const c=k=>list.filter(a=>m[a.id].l.startsWith(k)).length,pend=list.filter(a=>m[a.id].l==='正取'&&a.review==='pending').length;
@@ -1228,7 +1225,7 @@ review(){const s=sess(U.rsid)||S.sessions.find(x=>x.status!=='draft')||S.session
   const act=a.withdrawn?'—':a.notice?(U.wdAsk===a.id?`<button class="btn s no" data-act="wd" data-v="${a.id}">確定代為取消</button> <button class="btn s" data-act="wdno">不要</button>`:`<button class="btn s" data-act="wdask" data-v="${a.id}" title="學員來電要放棄時使用">代為取消</button>`):a.review==='pending'?two:U.revEdit===a.id?`${a.review==='pass'?`<button class="btn s no" data-act="rev" data-v="${a.id}:fail">改為不符</button>`:`<button class="btn s ok" data-act="rev" data-v="${a.id}:pass">改為通過</button>`} <button class="btn s" data-act="revedit" data-v="">取消</button>`:`<button class="btn s" data-act="revedit" data-v="${a.id}">更改</button>`;
   const shown=r,nt=a.withdrawn?'—':todo.includes(a)?badge(a.notice?'待寄遞補':'待寄','warn'):a.notice?badge('已通知：'+a.notice,'ok'):'<span class="small">審查後才寄</span>';
   return `<tr><td>${i+1}</td><td><b>${esc(a.name)}</b><div class="small">${esc(a.id)}</div></td><td>${esc(a.role)}<div class="small">${esc(a.unit)}</div></td><td class="small">${esc(a.phone)}<br>${esc(a.email)}</td><td>${a.licAI?badge(...(AIS[a.licAI.verdict]||AIS.review)):a.licImg?badge('人工審核','mute'):badge('未上傳','mute')}${a.licImg||a.licDemo?` <button class="btn s" data-act="licview" data-v="${a.id}">查看</button>`:''}</td><td>${badge(a.revBy==='AI'&&a.review==='pass'?'AI 自動通過':rv[0],rv[1])}</td><td>${badge(shown.l,shown.k)}</td><td>${nt}</td><td>${act}</td></tr>`}).join('')||'<tr><td colspan="9" class="mute">尚無報名</td></tr>'}</tbody></table></div>
- <section class="card row" style="border:2px solid var(--ink)"><div class="grow"><b>寄出審核結果通知</b><div class="small">只寄給<b>已審查、還沒通知</b>的人：錄取（含個人報到 QR）、備取（含順位）、未錄取／資格不符。待審的人不會寄，審好再按一次即可。${pendAll?`<b style="color:var(--bad)">還有 ${pendAll} 位待審。</b>`:''}${s.confirmed?' <a href="#mail">查看已寄出的通知信</a>':''}</div></div><button class="btn p" data-act="confirm" data-v="${s.id}" ${tn?'':'disabled'}>${tn?`寄出 ${tn} 封通知`:'目前沒有要寄的'}</button></section>`},
+ <section class="card row" style="border:2px solid var(--ink)"><div class="grow"><b>寄出審核結果通知</b><div class="small">只寄給<b>已審查、還沒通知</b>的人：錄取、備取（含順位）、未錄取／資格不符。待審的人不會寄，審好再按一次即可。${pendAll?`<b style="color:var(--bad)">還有 ${pendAll} 位待審。</b>`:''}${s.confirmed?' <a href="#mail">查看已寄出的通知信</a>':''}</div></div><button class="btn p" data-act="confirm" data-v="${s.id}" ${tn?'':'disabled'}>${tn?`寄出 ${tn} 封通知`:'目前沒有要寄的'}</button></section>`},
 
 instructors(){const s=sess(U.isid)||S.sessions.find(x=>x.status!=='draft')||S.sessions[0];if(!s)return NOSESS;const L=S.assign.filter(x=>x.sid===s.id&&x.st!==5),ok=L.filter(x=>x.st===2),pend=L.filter(x=>x.st===4).length,reqs=L.filter(x=>x.req);
  const free=S.roster.filter(r=>!L.some(x=>x.iid===r.id));
@@ -1240,25 +1237,13 @@ instructors(){const s=sess(U.isid)||S.sessions.find(x=>x.status!=='draft')||S.se
  <form class="card row" data-form="addinst" style="align-items:flex-end"><label class="grow">承辦直接安排教官（不用報名）<select name="iid">${free.map(r=>`<option value="${r.id}">${esc(r.name)}</option>`).join('')}</select></label><label class="grow">授課單元<input name="role" value="情境演練"></label><button class="btn d" ${free.length?'':'disabled'}>加入</button></form>
  <section class="card row"><div class="grow small">教官在網站上報名，承辦人員按「錄取」或「不錄取」，系統會寄 Email 通知；錄取者填的食宿交通會自動回填；錄取與否決定後就不能再改。錄取後教官若修改住宿、交通或飲食，系統會寄信通知承辦人員，並在「動作」欄出現變更內容，按「核准變更」才生效。行前通知含集合時間、住宿、接駁與講義連結。</div><button class="btn" data-act="copylist">複製食宿交通・訂票清單</button><button class="btn p" data-act="brief" ${ok.length?'':'disabled'}>寄出行前通知（${ok.length}）</button></section>`},
 
-checkin(){const s=sess(U.csid)||S.sessions.find(x=>x.status!=='draft')||S.sessions[0];if(!s)return NOSESS;const list=S.apps.filter(a=>a.sid===s.id&&a.notice==='正取');const isIn=U.mode==='in',lab=isIn?'簽到':'簽退';
- const nIn=list.filter(a=>a.att.in).length,nOut=list.filter(a=>a.att.out).length,nMan=list.filter(a=>a.att.inBy==='人工'||a.att.outBy==='人工').length,L=U.last;
- return `<div class="row">${sessSelect('csid',x=>x.confirmed)}<div class="roles" style="background:var(--soft)"><a href="#checkin" data-act="mode" data-v="in" class="${isIn?'on':''}" style="color:var(--ink)">簽到</a><a href="#checkin" data-act="mode" data-v="out" class="${isIn?'':'on'}" style="color:var(--ink)">簽退</a></div></div>
- <div class="cols"><section class="card" style="display:flex;flex-direction:column;gap:12px"><h2 style="margin:0">A. 掃描學員的個人 QR</h2>
-  <div class="scan" style="--c:${isIn?'#22C55E':'#60A5FA'}"><i></i><span>${lab}模式・對準學員手機或列印的錄取信</span></div>
-  ${IN_GAS&&S.scanUrl?`<a class="btn p" href="${esc(S.scanUrl)}" target="_blank" rel="noopener" style="text-align:center;text-decoration:none">開啟「援手報到」掃描頁（即時相機）</a>`:'<button type="button" class="btn p" data-act="live">開啟掃描相機（即時辨識）</button>'}
-  <label class="btn" style="cursor:pointer">拍照掃描（備用）<input type="file" accept="image/\u002a" capture="environment" data-scan hidden></label>
-  <div class="row"><select data-chg="simpick" aria-label="選擇學員" class="grow">${list.map(a=>`<option value="${a.code}">${esc(a.name)}</option>`).join('')}</select><button class="btn" data-act="sim">模擬掃到</button></div>
-  ${L?`<div class="note k-${L.ok?'ok':'bad'}"><b style="font-size:18px">${L.ok?'✓':'!'} ${esc(L.name)}</b><br>${esc(L.msg)}</div>`:''}
-  <p class="small" style="margin:0">${IN_GAS?'Google 網站的外框不允許直接開相機，所以即時掃描放在另一個「援手報到」掃描頁：第一次打開後用承辦人員帳號登入，再「加入主畫面」，之後點圖示就能連續掃描，資料一樣寫進這裡。':'手機開本頁按「開啟掃描相機」，對準學員的 QR 就會自動簽到，可以一個接一個連續掃。'}${!IN_GAS&&CLOUD&&S.scanUrl?`也可以用<a href="${esc(S.scanUrl)}" target="_blank" rel="noopener">「援手報到」掃描頁</a>加到手機主畫面，現場當 App 用。`:''}若相機開不起來，改用「拍照掃描」。QR 只含報到代碼，不含個資；重複掃描、非本場次、未錄取都會擋下。</p></section>
- <section class="card" style="display:flex;flex-direction:column;gap:12px"><h2 style="margin:0">B. 人工報到（備案）</h2>
-  <p class="small" style="margin:0">學員沒收到信、找不到 QR、手機沒電時使用。核對身分後按${lab}，紀錄會標示「人工」與原因。</p>
-  <label>搜尋姓名／手機末 4 碼／報名編號<input data-inp="q" value="${esc(U.q)}" placeholder="例：王 或 5678"></label>
-  <label>原因<select id="reason"><option>沒收到通知信</option><option>找不到 QR／信件刪除</option><option>手機沒電或無網路</option><option>QR 無法辨識</option><option>其他</option></select></label>
-  <div id="matches">${matches()}</div></section></div>
- <div class="tw"><div class="row" style="padding:12px 16px;gap:18px;font-size:14px"><span>應到 <b>${list.length}</b></span><span style="color:var(--ok)">已簽到 <b>${nIn}</b></span><span style="color:var(--blue)">已簽退 <b>${nOut}</b></span><span style="color:var(--bad)">未到 <b>${list.length-nIn}</b></span><span style="color:var(--warn)">人工 <b>${nMan}</b></span></div>
- <table class="stack"><thead><tr><th>姓名</th><th>單位</th><th>簽到</th><th>簽退</th><th>證書資格</th><th>補寄</th></tr></thead><tbody>${list.map(a=>`<tr><td><b>${esc(a.name)}</b></td><td>${esc(a.unit)}</td><td>${a.att.in?esc(a.att.in+'・'+a.att.inBy):'—'}</td><td>${a.att.out?esc(a.att.out+'・'+a.att.outBy):'—'}</td><td>${a.att.in&&a.att.out?badge('符合','ok'):badge('未完成','mute')}</td><td><button class="btn s" data-act="resend" data-v="${a.id}">重寄 QR</button></td></tr>`).join('')}</tbody></table></div>
- ${s.status==='notified'?`<section class="card row"><div class="grow small">課程結束後按結訓，簽到與簽退皆完成者即可在查詢頁下載證書。</div><button class="btn d" data-act="finish" data-v="${s.id}">結訓・開放證書</button></section>`:''}`},
-
+checkin(){const s=sess(U.csid)||S.sessions.find(x=>x.status!=='draft')||S.sessions[0];if(!s)return NOSESS;
+ const list=S.apps.filter(a=>a.sid===s.id&&a.notice==='正取'&&!a.withdrawn),nOk=list.filter(a=>!a.absent).length;
+ return `<div class="row">${sessSelect('csid',x=>x.confirmed)}</div>
+ <section class="card"><h2 style="margin-top:0">結訓名單</h2><p class="small" style="margin:0">預設所有錄取學員都完成結訓。上課當天沒出席或沒完成課程的人，按「標為未完成」，他就不能下載訓練證明。${s.status==='done'?'本場次已結訓，標為「完成」的學員可在「錄取查詢」下載訓練證明；這裡仍可調整。':'課程結束後按下方「結訓・開放證書」。'}</p></section>
+ <div class="tw"><div class="row" style="padding:12px 16px;gap:18px;font-size:14px"><span>錄取 <b>${list.length}</b></span><span style="color:var(--ok)">完成 <b>${nOk}</b></span><span style="color:var(--bad)">未完成 <b>${list.length-nOk}</b></span></div>
+ <table class="stack"><thead><tr><th>姓名</th><th>單位</th><th>手機末 4 碼</th><th>結訓</th><th>動作</th></tr></thead><tbody>${list.map(a=>`<tr><td><b>${esc(a.name)}</b></td><td>${esc(a.unit)}</td><td>${esc(String(a.phone||'').slice(-4))}</td><td>${a.absent?badge('未完成','bad'):badge('完成','ok')}</td><td><button class="btn s ${a.absent?'ok':'no'}" data-act="absent" data-v="${a.id}:${a.absent?0:1}">${a.absent?'改為完成':'標為未完成'}</button></td></tr>`).join('')||'<tr><td colspan="5" class="mute">本場次沒有錄取學員</td></tr>'}</tbody></table></div>
+ ${s.status==='notified'?`<section class="card row"><div class="grow small">課程結束後按結訓，名單中標為「完成」的學員即可在「錄取查詢」下載訓練證明。</div><button class="btn d" data-act="finish" data-v="${s.id}">結訓・開放證書</button></section>`:''}`},
 mail(){const M=S.outbox;const cur=M.find(m=>m.id===U.mail)||M[0];
  return `${CLOUD?'<div class="note k-info">這裡列出系統產生的每一封通知信，右側可看寄送結果。是否真的寄出，由 Google 試算表「設定」工作表的「寄送 Email」決定；寄不出去的信，可在試算表選單「援手 3.0 &gt; 補寄未寄出的通知信」重寄。</div>':'<div class="note k-warn">試用版不會真的寄信，這裡列出系統「會寄出」的每一封信。正式版用 Gmail 寄出。</div>'}
  ${M.length?`<div class="mailbox"><div>${M.slice(0,40).map(m=>`<button class="mi ${m===cur?'on':''}" data-act="pickmail" data-v="${m.id}"><b>${esc(m.name)}</b> <span class="small">${esc(m.time)}</span><div class="small">${esc(m.subject)}</div>${CLOUD&&m.sent?`<div class="small" style="color:${/^已寄出/.test(m.sent)?'var(--ok)':'var(--warn)'}">${esc(m.sent)}</div>`:''}</button>`).join('')}</div><div>${mailView(cur)}</div></div>`:'<p class="mute">尚無信件</p>'}`},
@@ -1281,13 +1266,9 @@ accounts(){const m=S.me,ALL=S.accounts,tab=U.accTab||'ins',L=ALL.filter(a=>tab==
  ${S.authlog.slice(0,12).map(l=>`<tr><td class="small">${esc(l.t)}</td><td class="small">${esc(l.email)}</td><td>${badge(l.ok?'成功':'失敗',l.ok?'ok':'bad')}</td><td class="small">${esc(l.note)}</td></tr>`).join('')||'<tr><td colspan="4" class="mute">尚無紀錄</td></tr>'}</tbody></table></div></section>`}
 };
 
-function matches(){const q=U.q.trim();if(!q)return'<p class="small">輸入關鍵字後顯示符合的錄取學員</p>';const isIn=U.mode==='in',k=isIn?'in':'out';
- const L=S.apps.filter(a=>a.sid===U.csid&&a.notice==='正取'&&(a.name.includes(q)||a.phone.endsWith(q)||a.id.includes(q))).slice(0,4);
- return L.map(a=>`<div class="row" style="border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-bottom:8px"><div class="grow"><b>${esc(a.name)}</b> <span class="small">${esc(a.unit)}・${esc(a.id)}・末碼 ${esc(a.phone.slice(-4))}</span></div><button class="btn s d" data-act="manual" data-v="${a.code}" ${a.att[k]?'disabled':''}>${a.att[k]?'已'+(isIn?'簽到':'簽退'):'人工'+(isIn?'簽到':'簽退')}</button></div>`).join('')||'<p class="small">本場次錄取名單中查無此人</p>'}
-
 function mailView(m){return m?mailHTML(m,S,t=>qrImg(t),''):''}
 
-/* ---------- 彈窗：QR／證書 ---------- */
+/* ---------- 彈窗：證書 ---------- */
 function renderOv(){renderOv0();hydrate($('#ov'))}
 function renderOv0(){const o=$('#ov');if(!U.ov){o.innerHTML='';return}if(U.ov.t==='pw'){o.innerHTML=pwView();return}
  if(U.ov.t==='insinfo'){const ac=S.accounts.find(x=>x.id===U.ov.id);if(!ac){U.ov=null;o.innerHTML='';return}const r=S.roster.find(x=>x.id===ac.iid)||{},ss=S.assign.filter(x=>x.iid===r.id&&x.st!==5).map(x=>sname(sess(x.sid))).join('、');
@@ -1311,9 +1292,7 @@ function renderOv0(){const o=$('#ov');if(!U.ov){o.innerHTML='';return}if(U.ov.t=
   <div class="small" style="margin-top:8px;color:inherit">${a.revBy==='AI'?'AI 判定有把握，已自動通過；如有疑慮可改判。':'AI 判讀僅供參考，以承辦人員核對為準。'}${a.licImg?'':'（示範資料，沒有真實照片）'}</div></div></div>
   <div class="row" style="margin-top:14px;justify-content:flex-end">${a.notice?'':`<button class="btn ok" data-act="rev" data-v="${a.id}:pass">資格通過</button><button class="btn no" data-act="rev" data-v="${a.id}:fail">資格不符</button>`}<button class="btn" data-act="closeov" data-x="1">關閉</button></div></div></div>`;
   if(!a.licImg)drawLicDemo(a);return}
- o.innerHTML=`<div class="ov" data-act="closeov"><div class="card" role="dialog" aria-modal="true" aria-label="${U.ov.t==='qr'?'報到 QR':'訓練證明'}">${U.ov.t==='qr'
- ?`<h2>報到 QR｜${esc(a.name)}</h2><p class="mute" style="margin-top:0">${esc(sname(s))}・${esc(s.date)}</p><div class="qrbox" style="border-color:var(--ink)"><img alt="報到 QR" src="${qrImg('YS3:'+a.code,8)}" style="width:240px;height:240px"><div>報到代碼<br><b style="font-size:26px;letter-spacing:3px;color:var(--redink)">${esc(a.code)}</b><p class="small">請把螢幕亮度調高，交給承辦人員掃描。</p></div></div>`
- :`<h2>訓練證明｜${esc(a.name)}</h2><canvas class="cert" id="cv" width="1600" height="1131"></canvas><div class="row" style="margin-top:12px"><button class="btn p" data-act="dl" data-v="pdf">下載 PDF</button><button class="btn d" data-act="dl" data-v="png">下載圖檔 PNG</button><span class="small" id="dlnote"></span></div>`}
+ o.innerHTML=`<div class="ov" data-act="closeov"><div class="card" role="dialog" aria-modal="true" aria-label="訓練證明"><h2>訓練證明｜${esc(a.name)}</h2><canvas class="cert" id="cv" width="1600" height="1131"></canvas><div class="row" style="margin-top:12px"><button class="btn p" data-act="dl" data-v="pdf">下載 PDF</button><button class="btn d" data-act="dl" data-v="png">下載圖檔 PNG</button><span class="small" id="dlnote"></span></div>
  <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn" data-act="closeov" data-x="1">關閉</button></div></div></div>`;
  if(U.ov.t==='cert')drawCert(a,s);dlP.then(d=>{const n=$('#dlnote');if(n&&!d)n.textContent='此檢視無法直接下載，可在圖片上按右鍵／長按另存。'})}
 function drawLicDemo(a){const c=$('#licdemo');if(!c)return;const x=c.getContext('2d'),W=900,H=600,ai=a.licAI||{};
@@ -1336,48 +1315,6 @@ async function drawCert(a,s){try{await document.fonts.load('700 60px "Noto Serif
 
 /* PDF 程式只在下載證書時才載入，平常開網頁不用等它 */
 let pdfP=null;function needPdf(){if(window.jspdf)return Promise.resolve();return pdfP=pdfP||new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js';s.onload=ok;s.onerror=()=>{pdfP=null;no(new Error('PDF 程式載入失敗'))};document.head.appendChild(s)})}
-/* ---------- 掃描處理 ---------- */
-async function checkCode(c,by){const r=await call('checkin',{code:c,mode:U.mode,sid:U.csid,by,reason:($('#reason')||{}).value||''},{msg:'記錄中…'});if(r.skip)return;
- U.last=r.ok?r.res:{ok:false,name:'沒有完成',msg:r.err||'請再試一次'}}
-async function scanFile(f){let txt=null,why='';
- try{const bm=await createImageBitmap(f);
-  /* 1. 手機／瀏覽器內建的 QR 辨識（Android Chrome 等） */
-  if(window.BarcodeDetector){try{const r=await new BarcodeDetector({formats:['qr_code']}).detect(bm);if(r&&r[0])txt=r[0].rawValue}catch(e){}}
-  /* 2. jsQR：依序試幾種縮放大小，手機高解析照片也讀得到 */
-  if(!txt&&typeof jsQR==='function'){for(const side of [1400,900,2000]){const sc=Math.min(1,side/Math.max(bm.width,bm.height)),c=document.createElement('canvas');c.width=Math.round(bm.width*sc);c.height=Math.round(bm.height*sc);
-   const x=c.getContext('2d');x.drawImage(bm,0,0,c.width,c.height);const d=x.getImageData(0,0,c.width,c.height),r=jsQR(d.data,c.width,c.height,{inversionAttempts:'attemptBoth'});if(r){txt=r.data;break}}}
-  else if(!txt&&!window.BarcodeDetector)why='QR 辨識程式沒有載入，請重新整理頁面再試';
- }catch(e){why='此裝置無法處理這張圖片，請再拍一次或改用人工報到'}
- if(txt&&txt.startsWith('YS3:'))await checkCode(txt.slice(4),'QR');
- else U.last={ok:false,name:'讀不到 QR',msg:txt?'這不是援手 3.0 的報到 QR':why||'請把 QR 拍清楚、放大一點再試，或改用人工報到'};
- render()}
-
-/* ---------- 即時掃描：相機畫面放在獨立的全螢幕層，不受頁面重畫影響 ---------- */
-let LIVE=null;
-async function liveStart(){
- if(LIVE)return;
- if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){liveFail('這個瀏覽器不支援即時相機');return}
- const box=document.createElement('div');box.id='live';const isIn=U.mode==='in';
- box.innerHTML=`<video playsinline muted autoplay></video><div class="lf" style="border-color:${isIn?'#22C55E':'#60A5FA'}"></div><div class="lt"><b>${isIn?'簽到':'簽退'}模式・${esc((sess(U.csid)||{}).batch||'')}</b><button type="button" class="btn s" id="liveclose">結束掃描</button></div><div class="lr" id="liver">把學員的 QR 放進框內，會自動辨識</div>`;
- document.body.appendChild(box);box.querySelector('#liveclose').onclick=()=>liveStop();
- let st;try{st=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false})}catch(e){liveStop(true);liveFail(e&&e.name==='NotAllowedError'?'這個頁面不允許使用相機（可能是瀏覽器權限被拒絕，或網頁被放在不允許相機的外框裡）':'這個頁面無法直接開啟相機');return}
- if(!$('#live')){st.getTracks().forEach(t=>t.stop());return}
- const v=box.querySelector('video');v.srcObject=st;try{await v.play()}catch(e){}
- let det=null;try{if(window.BarcodeDetector)det=new BarcodeDetector({formats:['qr_code']})}catch(e){}
- LIVE={st,v,det,c:document.createElement('canvas'),last:'',lastT:0,busy:false};LIVE.t=setInterval(liveTick,250)}
-async function liveTick(){const L=LIVE;if(!L||L.busy||L.v.readyState<2)return;L.busy=true;
- try{let txt=null;
-  if(L.det){try{const r=await L.det.detect(L.v);if(r&&r[0])txt=r[0].rawValue}catch(e){L.det=null}}
-  if(!txt&&typeof jsQR==='function'){const w=L.v.videoWidth,h=L.v.videoHeight,sc=Math.min(1,800/Math.max(w,h));L.c.width=Math.round(w*sc);L.c.height=Math.round(h*sc);
-   const x=L.c.getContext('2d',{willReadFrequently:true});x.drawImage(L.v,0,0,L.c.width,L.c.height);const r=jsQR(x.getImageData(0,0,L.c.width,L.c.height).data,L.c.width,L.c.height,{inversionAttempts:'dontInvert'});if(r)txt=r.data}
-  if(txt&&!(txt===L.last&&Date.now()-L.lastT<4000)){L.last=txt;L.lastT=Date.now();
-   if(!txt.startsWith('YS3:'))liveShow(false,'這不是援手 3.0 的報到 QR','');
-   else{liveShow(null,'辨識成功，記錄中…','');await checkCode(txt.slice(4),'QR');const r=U.last||{};liveShow(!!r.ok,r.name||'',r.msg||'');try{navigator.vibrate&&navigator.vibrate(r.ok?150:[80,60,80])}catch(e){}}}
- }finally{if(LIVE)LIVE.busy=false}}
-function liveShow(ok,name,msg){const e=$('#liver');if(!e)return;e.className='lr'+(ok===true?' ok':ok===false?' bad':'');e.innerHTML=`<b style="font-size:20px">${ok===true?'✓ ':ok===false?'! ':''}${esc(name)}</b>${msg?'<br>'+esc(msg):''}`}
-function liveStop(quiet){if(LIVE){clearInterval(LIVE.t);LIVE.st.getTracks().forEach(t=>t.stop());LIVE=null}const b=$('#live');if(b)b.remove();if(quiet!==true)render()}
-function liveFail(m){U.last={ok:false,name:'無法開啟即時相機',msg:m+'。請改按「拍照掃描（備用）」：拍下學員的 QR，一樣會自動辨識並簽到。'};render()}
-
 /* ---------- 動作 ---------- */
 const ask=(k,v)=>{if(U[k]!==v){U[k]=v;render();return true}U[k]=null;return false};
 const ACT={
@@ -1396,12 +1333,11 @@ const ACT={
  apply(v){if(U.applySid!==v){licCtl?.abort();U.lic=null}U.applySid=v;U.done=null;render();$('#applyform')?.scrollIntoView({behavior:'smooth'})},
  async cancel(v){if(ask('cancelAsk',v))return;const r=await call('cancel',{id:v,email:U.email,tail:U.tail});if(r.skip)return;
   if(!r.ok){toast(r.err);render();return}U.lookList=r.res.apps;toast(r.res.promoted?'已取消報名，名額已遞補給候補學員':'已取消報名');render()},
- showqr(v){U.ov={t:'qr',id:v};renderOv()},cert(v){U.ov={t:'cert',id:v};renderOv()},
+ cert(v){U.ov={t:'cert',id:v};renderOv()},
  closeov(v,b,e){if(e.target===b||b.dataset.x){U.ov=null;renderOv()}},
  async dl(v){const c=$('#cv'),a=findApp(U.ov.id),fn=`訓練證明_${a.name}.${v}`;const d=await dlP;if(!d){toast('此檢視無法直接下載，請右鍵／長按圖片另存');return}
   try{let blob;if(v==='png')blob=await new Promise(r=>c.toBlob(r,'image/png'));else{await needPdf();const p=new jspdf.jsPDF({orientation:'landscape',unit:'mm',format:'a4'});p.addImage(c.toDataURL('image/jpeg',.92),'JPEG',0,0,297,210);blob=p.output('blob')}
   await d.save({filename:fn,data:blob});toast('已下載 '+fn)}catch(e){toast('下載未完成')}},
- live(){liveStart()},
  acctab(v){U.accTab=v;U.delAsk=null;render()},
  revedit(v){U.revEdit=v||null;render()},
  async rev(v){const [id,r]=v.split(':');U.revEdit=null;await act('rev',{id,r});if(U.ov&&U.ov.t==='lic')renderOv()},
@@ -1428,10 +1364,7 @@ const ACT={
  tixdel(v){U.tixUp.splice(+v,1);$('#tixnew').innerHTML=tixNewHTML()},
  async tixopen(v,b){const u=b.dataset.u,d=await fileData(u);if(!d)return;try{const bl=await (await fetch(d)).blob(),h=URL.createObjectURL(bl),a=document.createElement('a');a.href=h;a.target='_blank';a.rel='noopener';if(!/^(image|application\/pdf)/.test(bl.type))a.download=b.dataset.n;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(h),60000)}catch(e){toast('檔案無法開啟')}},
  insdecide(v){const [id,st]=v.split(':');act('insdecide',{id,st:+st},x=>x.st===2?`已錄取 ${x.name}，通知信已寄出`:`已通知 ${x.name} 未錄取`)},
- mode(v,b,e){e.preventDefault();U.mode=v;U.last=null;render()},
- async sim(){const c=$('[data-chg=simpick]')?.value;if(c){await checkCode(c,'QR');render()}},
- async manual(v){await checkCode(v,'人工');render()},
- resend(v){act('resend',{id:v},x=>'已補寄報到 QR 給 '+x.name)},
+ absent(v){const [id,f]=v.split(':');act('absent',{id,on:f==='1'},x=>x.name+(f==='1'?' 已標為未完成':' 已改為完成'))},
  finish(v){act('finish',{sid:v},'已結訓，符合資格者可下載證書')},
  needok(v){const [id,ok]=v.split(':');act('needok',{id,ok:ok==='1'},x=>x.ok?`已核准 ${x.name} 的變更，通知信已寄出`:`已退回 ${x.name} 的變更，通知信已寄出`)},
  pickmail(v){U.mail=v;render()},
@@ -1440,7 +1373,7 @@ const ACT={
 /* 站內連結一律在本頁切換（正式版在 Google 的框架裡執行） */
 document.addEventListener('click',e=>{const a=e.target.closest('a[href^="#"]');if(a&&!a.closest('[data-act]')&&!e.defaultPrevented&&!e.metaKey&&!e.ctrlKey){e.preventDefault();const h=a.getAttribute('href');if(location.hash!==h)location.hash=h;else render()}});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b&&ACT[b.dataset.act])ACT[b.dataset.act](b.dataset.v,b,e)});
-document.addEventListener('change',e=>{const t=e.target;if(t.dataset.chg&&t.dataset.chg!=='simpick'){U[t.dataset.chg]=t.value;U.last=null;render()}if(t.dataset.scan!==undefined&&t.files[0])scanFile(t.files[0]);if(t.dataset.lic!==undefined&&t.files[0])licFile(t.files[0]);if(t.dataset.up&&t.files.length){upFiles(t.dataset.up,t.files);t.value=''}if(t.dataset.tix!==undefined&&t.files.length){tixAdd(t.files);t.value=''}if(t.name==='licother'&&t.value)t.form.querySelector('[data-other]').checked=true;if(t.dataset.travel!==undefined||t.dataset.rail!==undefined||t.dataset.stn!==undefined)syncNeeds(t.form)});
+document.addEventListener('change',e=>{const t=e.target;if(t.dataset.chg){U[t.dataset.chg]=t.value;U.last=null;render()}if(t.dataset.lic!==undefined&&t.files[0])licFile(t.files[0]);if(t.dataset.up&&t.files.length){upFiles(t.dataset.up,t.files);t.value=''}if(t.dataset.tix!==undefined&&t.files.length){tixAdd(t.files);t.value=''}if(t.name==='licother'&&t.value)t.form.querySelector('[data-other]').checked=true;if(t.dataset.travel!==undefined||t.dataset.rail!==undefined||t.dataset.stn!==undefined)syncNeeds(t.form)});
 document.addEventListener('input',e=>{if(e.target.dataset.inp==='q'){U.q=e.target.value;$('#matches').innerHTML=matches()}});
 document.addEventListener('submit',async e=>{const f=e.target,k=f.dataset.form;if(!k)return;e.preventDefault();const d=Object.fromEntries(new FormData(f));for(const k of Object.keys(d))if(/(From|To)$/.test(k)&&d[k]===OTHER)d[k]=d[k+'O']||'';
  if(k==='login'){doLogin(f.dataset.v,d.email,d.pw);return}
@@ -1450,7 +1383,8 @@ document.addEventListener('submit',async e=>{const f=e.target,k=f.dataset.form;i
  if(k==='apply'){const s=sess(U.applySid);if(!s)return;
   if(!U.lic){toast('請上傳證照照片（身分認證）');$('#licbox')?.scrollIntoView({behavior:'smooth',block:'center'});return}
   if(U.lic.st==='busy'){toast('AI 還在檢查證照，請稍候幾秒再送出');return}
-  const r=await call('apply',{...d,sid:s.id,nophoto:!!d.nophoto,licImg:U.lic.img,licAI:CLOUD?null:U.lic.ai},{msg:CLOUD?'送出中，AI 正在確認證照…':'送出中…'});if(r.skip)return;
+  const ename=enameOf(d.elast,d.efirst);if(!ename){toast('英文姓氏與名字只能填英文字母');return}
+  const r=await call('apply',{...d,ename,sid:s.id,nophoto:!!d.nophoto,licImg:U.lic.img,licAI:CLOUD?null:U.lic.ai},{msg:CLOUD?'送出中，AI 正在確認證照…':'送出中…'});if(r.skip)return;
   if(!r.ok){toast(r.err);return}
   U.lic=null;U.done=r.res.id;U.applySid=null;U.email=r.res.email;U.tail=r.res.tail;U.looked=true;U.lookList=null;render();window.scrollTo({top:0});return}
  if(k==='lookup'){U.email=d.email;U.tail=d.tail;U.looked=true;U.lookList=null;U.cancelAsk=null;const r=await call('lookup',{email:d.email,tail:d.tail});if(r.skip)return;U.lookList=r.ok?r.res.apps:[];if(!r.ok)toast(r.err);render();return}
@@ -1480,7 +1414,7 @@ document.addEventListener('submit',async e=>{const f=e.target,k=f.dataset.form;i
   const r=await act('newsess',{...d,id:U.editSid||'',draft,date:d.date?ymd(d.date)+wd:'',regStart:ymd(d.regStart),regEnd:ymd(d.regEnd)},draft?'已存成草稿：'+d.batch:'已成功公告：'+d.batch);
   if(r.ok){U.editSid=null;U.sessDone={batch:d.batch,draft};render();window.scrollTo({top:0})}return}
  if(k==='addinst'&&d.iid){act('addinst',{sid:U.isid,iid:d.iid,role:d.role},'已加入教官')}});
-window.addEventListener('hashchange',()=>{if(LIVE||$('#live'))liveStop(true);if(!(U.ov&&U.ov.force))U.ov=null;U.sessDone=null;U.tmp=null;U.loginErr=null;U.cancelAsk=null;U.delAsk=null;render();window.scrollTo({top:0});freshen()});
+window.addEventListener('hashchange',()=>{if(!(U.ov&&U.ov.force))U.ov=null;U.sessDone=null;U.tmp=null;U.loginErr=null;U.cancelAsk=null;U.delAsk=null;render();window.scrollTo({top:0});freshen()});
 /* ---------- 開始 ---------- */
 (async()=>{
  const badge0=$('#demobadge');if(badge0)badge0.hidden=CLOUD;
