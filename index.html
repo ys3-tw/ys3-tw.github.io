@@ -361,7 +361,7 @@ var EN = {
 };
 var TABLES = {
   sessions: { sheet: '場次', cols: [['id', '場次ID'], ['batch', '場次名稱'], ['date', '上課日期'], ['place', '地點'], ['quota', '正取名額', 'n'], ['wait', '備取名額', 'n'], ['need', '教官需求', 'n'], ['regStart', '報名開始'], ['regEnd', '報名截止'], ['special', '專班（不開放報名）', 'b'], ['status', '階段', 'e:status'], ['confirmed', '名單已確認', 'b']] },
-  apps: { sheet: '學員報名', cols: [['id', '報名編號'], ['sid', '場次ID'], ['time', '報名時間'], ['name', '姓名'], ['gender', '性別'], ['edu', '學歷'], ['email', 'Email'], ['phone', '行動電話'], ['tel', '市話'], ['city', '縣市'], ['dist', '區域'], ['addr', '地址'], ['idno', '身分證字號'], ['unit', '服務單位'], ['dept', '部門'], ['title', '職稱'], ['birth', '出生年月日'], ['ename', '英文姓名'], ['role', '報名身分'], ['diet', '飲食'], ['note', '備註'], ['nophoto', '不同意肖像使用', 'b'], ['licImg', '證照照片'], ['aiv', 'AI 判定', 'w'], ['licAI', 'AI 判讀內容（系統用）', 'j'], ['review', '資格審查', 'e:review'], ['revBy', '審查方式'], ['withdrawn', '已取消/放棄', 'b'], ['notice', '錄取結果'], ['code', '報到代碼'], ['att', '簽到簽退（系統用）', 'j'], ['attIn', '簽到時間', 'w'], ['attOut', '簽退時間', 'w'], ['absent', '未完成結訓（不發證明）', 'b']] },
+  apps: { sheet: '學員報名', cols: [['id', '報名編號'], ['sid', '場次ID'], ['time', '報名時間'], ['name', '姓名'], ['gender', '性別'], ['edu', '學歷'], ['email', 'Email'], ['phone', '行動電話'], ['tel', '市話'], ['city', '縣市'], ['dist', '區域'], ['addr', '地址'], ['idno', '身分證字號'], ['unit', '服務單位'], ['dept', '部門'], ['title', '職稱'], ['birth', '出生年月日'], ['ename', '英文姓名'], ['role', '報名身分'], ['diet', '飲食'], ['note', '備註'], ['licImg', '證照照片'], ['aiv', 'AI 判定', 'w'], ['licAI', 'AI 判讀內容（系統用）', 'j'], ['review', '資格審查', 'e:review'], ['revBy', '審查方式'], ['withdrawn', '已取消/放棄', 'b'], ['notice', '錄取結果'], ['absent', '未完成結訓（不發證明）', 'b']] },
   roster: { sheet: '教官名冊', cols: [['id', '教官ID'], ['regTime', '註冊時間'], ['name', '姓名'], ['email', 'Email'], ['idno', '身分證字號'], ['phone', '聯絡電話'], ['birth', '出生年月日'], ['school', '最高學歷學校科系'], ['level', '級別'], ['gradyear', '畢業年度（民國）'], ['eduImgs', '學歷證明檔案', 'L'], ['lics', '專業證照', 'L'], ['licImgs', '專業證照檔案', 'L'], ['job', '現職單位/職稱/年資'], ['unit', '服務單位'], ['acc', '參與台災ACC'], ['prof', '專業類別（顯示用）']] },
   assign: { sheet: '教官報名', cols: [['id', '報名ID'], ['sid', '場次ID'], ['iid', '教官ID'], ['iname', '教官姓名', 'w'], ['time', '報名時間'], ['role', '希望單元'], ['st', '狀態', 'e:ist'], ['stay', '住宿'], ['travel', '交通'], ['diet', '飲食'], ['goKind', '去程車種'], ['goDate', '去程日期'], ['goFrom', '去程起站'], ['goTo', '去程抵達站'], ['goNo', '去程車次'], ['goTime', '去程發車時間'], ['bkKind', '回程車種'], ['bkDate', '回程日期'], ['bkFrom', '回程起站'], ['bkTo', '回程抵達站'], ['bkNo', '回程車次'], ['bkTime', '回程發車時間'], ['note', '備註'], ['reqText', '需求變更申請（待核准）', 'w'], ['req', '需求變更（系統用）', 'j'], ['tixNote', '車票資訊'], ['tixFiles', '車票檔案', 'L'], ['tixSent', '車票寄出時間'], ['tixPub', '已寄出的車票（系統用）', 'j']] },
   accounts: { sheet: '帳號', cols: [['id', '帳號ID'], ['email', 'Email'], ['name', '姓名'], ['role', '身分', 'e:role'], ['iid', '教官編號'], ['acst', '狀態', 'e:acst'], ['must', '需改密碼', 'b'], ['salt', '鹽'], ['hash', '密碼雜湊'], ['fail', '失敗次數', 'n'], ['lock', '鎖定至', 'n'], ['last', '最後登入'], ['created', '建立時間']] },
@@ -375,7 +375,7 @@ function accIn(a) { a.active = a.acst !== 'off'; a.pending = a.acst === 'pending
 function accOut(a) { var o = {}; for (var k in a) o[k] = a[k]; o.acst = a.pending ? 'pending' : a.active === false ? 'off' : 'on'; return o; }
 /* 只寫欄位 */
 function derived(t, r, DB) {
-  if (t === 'apps') { var v = r.licAI && r.licAI.verdict; return { aiv: v ? ({ pass: '通過', review: '待確認', fail: '不符' }[v] || v) + (r.licAI.kind ? '・' + r.licAI.kind : '') : '', attIn: r.att && r.att.in ? r.att.in + '（' + (r.att.inBy || '') + '）' : '', attOut: r.att && r.att.out ? r.att.out + '（' + (r.att.outBy || '') + '）' : '' }; }
+  if (t === 'apps') { var v = r.licAI && r.licAI.verdict; return { aiv: v ? ({ pass: '通過', review: '待確認', fail: '不符' }[v] || v) + (r.licAI.kind ? '・' + r.licAI.kind : '') : '' }; }
   if (t === 'assign') { var x = find(DB.roster, r.iid); return { iname: x ? x.name : '', reqText: r.req ? needDiff(r, r.req).join('；') + '（' + (r.req.time || '') + ' 送出）' : '' }; }
   return {};
 }
@@ -411,7 +411,7 @@ function rowsIn(t, rows) {
   return rows.filter(function (row) { return row.some(function (v) { return String(v).trim() !== ''; }); }).map(function (row) {
     var o = {};
     T.cols.forEach(function (c, i) { if (c[2] !== 'w') o[c[0]] = cellIn(row[i], c[2]); });
-    if (t === 'apps') { o.att = o.att || {}; o.notice = o.notice || null; }
+    if (t === 'apps') { o.notice = o.notice || null; }
     if (t === 'accounts') accIn(o);
     return o;
   });
@@ -511,7 +511,7 @@ function chkApp_(DB, p) {
 }
 function lookupList_(DB, email, tail) {
   return DB.apps.filter(function (a) { return lc(a.email) === lc(email) && String(a.phone).slice(-4) === String(tail || '').trim() && String(tail || '').trim().length === 4; })
-    .map(function (a) { return { id: a.id, sid: a.sid, name: a.name, unit: a.unit, notice: a.notice, withdrawn: a.withdrawn, review: a.review, absent: !!a.absent, att: a.att || {}, time: a.time }; });
+    .map(function (a) { return { id: a.id, sid: a.sid, name: a.name, unit: a.unit, notice: a.notice, withdrawn: a.withdrawn, review: a.review, absent: !!a.absent, time: a.time }; });
 }
 var ACTIONS = {
   boot: function () { return {}; },
@@ -559,7 +559,7 @@ var ACTIONS = {
     var auto = !!(ai && ai.verdict === 'pass' && ai.nameMatch !== false);
     var id = nextId(DB, 'R3-');
     var img = ctx.storeImg ? ctx.storeImg(p.licImg, '學員證照_' + s.id + '_' + id + '_' + nm) : p.licImg;
-    var a = { id: id, sid: s.id, time: stamp(), name: nm, ename: ename, gender: p.gender, birth: b, idno: idno, edu: p.edu, phone: String(p.phone).trim(), tel: p.tel || '', email: email, city: p.city, dist: p.dist, addr: p.addr, unit: p.unit, dept: p.dept, title: p.title, role: p.role, diet: p.diet, note: p.note || '', nophoto: !!p.nophoto, licImg: img, licAI: ai, review: auto ? 'pass' : 'pending', revBy: auto ? 'AI' : '', withdrawn: false, code: rcode(), notice: null, att: {} };
+    var a = { id: id, sid: s.id, time: stamp(), name: nm, ename: ename, gender: p.gender, birth: b, idno: idno, edu: p.edu, phone: String(p.phone).trim(), tel: p.tel || '', email: email, city: p.city, dist: p.dist, addr: p.addr, unit: p.unit, dept: p.dept, title: p.title, role: p.role, diet: p.diet, note: p.note || '',  licImg: img, licAI: ai, review: auto ? 'pass' : 'pending', revBy: auto ? 'AI' : '', withdrawn: false,  notice: null, att: {} };
     DB.apps.push(a); mail(DB, a, 'received', '【援手3.0】報名收件確認｜' + s.batch + ' ' + s.date);
     return { res: { id: a.id, email: a.email, tail: a.phone.slice(-4) } };
   },
@@ -993,8 +993,7 @@ const INFO=`<section class="card ci" id="courseinfo"><h2 style="margin-top:0">�
  <div class="ci-2">
   <div><h3>課程內容</h3><ul><li>艱困環境下的病患照護</li><li>進階創傷照護：止血、進階呼吸道、呼吸處置、保暖與病患評估</li><li>急救站架設的重點</li><li>基層醫療照護的後勤議題</li><li>急救站大量傷患情境演練</li></ul>
    <p class="small" style="margin:8px 0 0">先講習、再分組技術操練，最後以情境演練及測驗評核。</p></div>
-  <div><h3>報名與報到要準備</h3><ul><li>執業執照或專業資格證照：<b>報名時上傳照片</b>，報到時帶正本</li><li>身分證明文件（身分證或健保卡）</li><li>報名資料請填正確，訓練證明依此核發</li></ul>
-   <div class="note k-warn" style="margin-top:10px">課程全程錄影、拍攝，供教育推廣與成果紀錄。不同意使用肖像者請在報名表勾選，現場會協助迴避。</div></div></div>
+  <div><h3>報名與報到要準備</h3><ul><li>執業執照或專業資格證照：<b>報名時上傳照片</b>，報到時帶正本</li><li>身分證明文件（身分證或健保卡）</li><li>報名資料請填正確，訓練證明依此核發</li></ul></div></div>
  <details><summary>主辦與合作單位</summary><dl class="info" style="margin-top:10px">
  <dt>計畫主持人</dt><dd>蕭雅文醫師；課程醫療指導：余晉維醫師</dd>
  <dt>指導單位</dt><dd>衛生福利部、內政部消防署、國防部軍醫局</dd>
@@ -1138,7 +1137,6 @@ home(){const up=S.sessions.filter(s=>s.status!=='done'),past=S.sessions.filter(s
   <h3 class="fs">5　身分認證：上傳證照照片 *</h3>
   <p class="small" style="margin:-4px 0 10px">報到時請帶正本。</p>
   <div id="licbox" style="margin-bottom:16px">${licHTML()}</div>
-  <label class="chk"><input type="checkbox" name="nophoto">我不同意課程錄影、拍攝使用我的肖像（現場會協助迴避）</label>
   ${PRIV}
   <label class="chk" style="margin-top:12px"><input type="checkbox" name="ok" required>我已閱讀課程說明與個人資料蒐集說明，同意遵守本活動規定</label>
   <div class="row" style="margin-top:14px"><button class="btn p">送出報名</button><span class="small">送出後狀態為「待審查」</span></div></form>`:''}
@@ -1374,7 +1372,6 @@ const ACT={
 document.addEventListener('click',e=>{const a=e.target.closest('a[href^="#"]');if(a&&!a.closest('[data-act]')&&!e.defaultPrevented&&!e.metaKey&&!e.ctrlKey){e.preventDefault();const h=a.getAttribute('href');if(location.hash!==h)location.hash=h;else render()}});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b&&ACT[b.dataset.act])ACT[b.dataset.act](b.dataset.v,b,e)});
 document.addEventListener('change',e=>{const t=e.target;if(t.dataset.chg){U[t.dataset.chg]=t.value;U.last=null;render()}if(t.dataset.lic!==undefined&&t.files[0])licFile(t.files[0]);if(t.dataset.up&&t.files.length){upFiles(t.dataset.up,t.files);t.value=''}if(t.dataset.tix!==undefined&&t.files.length){tixAdd(t.files);t.value=''}if(t.name==='licother'&&t.value)t.form.querySelector('[data-other]').checked=true;if(t.dataset.travel!==undefined||t.dataset.rail!==undefined||t.dataset.stn!==undefined)syncNeeds(t.form)});
-document.addEventListener('input',e=>{if(e.target.dataset.inp==='q'){U.q=e.target.value;$('#matches').innerHTML=matches()}});
 document.addEventListener('submit',async e=>{const f=e.target,k=f.dataset.form;if(!k)return;e.preventDefault();const d=Object.fromEntries(new FormData(f));for(const k of Object.keys(d))if(/(From|To)$/.test(k)&&d[k]===OTHER)d[k]=d[k+'O']||'';
  if(k==='login'){doLogin(f.dataset.v,d.email,d.pw);return}
  if(k==='news'){carI=0;const r=await act('newsAdd',d,'已發布，入口頁會立刻顯示');if(r.ok)f.reset();return}
@@ -1384,7 +1381,7 @@ document.addEventListener('submit',async e=>{const f=e.target,k=f.dataset.form;i
   if(!U.lic){toast('請上傳證照照片（身分認證）');$('#licbox')?.scrollIntoView({behavior:'smooth',block:'center'});return}
   if(U.lic.st==='busy'){toast('AI 還在檢查證照，請稍候幾秒再送出');return}
   const ename=enameOf(d.elast,d.efirst);if(!ename){toast('英文姓氏與名字只能填英文字母');return}
-  const r=await call('apply',{...d,ename,sid:s.id,nophoto:!!d.nophoto,licImg:U.lic.img,licAI:CLOUD?null:U.lic.ai},{msg:CLOUD?'送出中，AI 正在確認證照…':'送出中…'});if(r.skip)return;
+  const r=await call('apply',{...d,ename,sid:s.id,licImg:U.lic.img,licAI:CLOUD?null:U.lic.ai},{msg:CLOUD?'送出中，AI 正在確認證照…':'送出中…'});if(r.skip)return;
   if(!r.ok){toast(r.err);return}
   U.lic=null;U.done=r.res.id;U.applySid=null;U.email=r.res.email;U.tail=r.res.tail;U.looked=true;U.lookList=null;render();window.scrollTo({top:0});return}
  if(k==='lookup'){U.email=d.email;U.tail=d.tail;U.looked=true;U.lookList=null;U.cancelAsk=null;const r=await call('lookup',{email:d.email,tail:d.tail});if(r.skip)return;U.lookList=r.ok?r.res.apps:[];if(!r.ok)toast(r.err);render();return}
